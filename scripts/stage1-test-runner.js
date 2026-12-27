@@ -11,7 +11,12 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const RUNNER = process.env.FREELANG_FRONT_RUNNER || path.join(ROOT, 'runtime/bootstrap.js');
-const TEST_ROOT = path.join(ROOT, 'tests');
+const APP_ROOT = path.resolve(process.env.FL_APP_DIR || ROOT);
+const TEST_ROOT = path.join(APP_ROOT, 'tests');
+const ERP2_APP_MODE = APP_ROOT !== ROOT;
+const EXPECTED_TESTS = ERP2_APP_MODE
+  ? { freelang: 41, js: 0 }
+  : { freelang: 6, js: 5 };
 const MOCK_PORT = 44091;
 const FRONT_PORT = 40850;
 const TEST_TIMEOUT_MS = Number(process.env.STAGE1_TEST_TIMEOUT_MS || 60000);
@@ -19,11 +24,14 @@ const SERVER_WAIT_MS = 9000;
 const EXCLUDED_FL_TESTS = new Map([
   ['tests/fixtures/front-invalid-parens.flx', 'invalid source fixture used by front-diagnostics-contract'],
   ['tests/island.test.flx', 'Island declarations executed by the build contract, not standalone'],
+  ['tests/front-post.fl', 'executed against isolated external-app server by external-app-build-contract.js'],
+  ['tests/front-multipart.fl', 'executed against isolated external-app server by external-app-build-contract.js'],
 ]);
-const JS_TESTS = [
+const JS_TESTS = ERP2_APP_MODE ? [] : [
   'test-fl-comment-defn-narrow.js',
   'test-fl-req-key-collision.js',
   'test-fl-loop-humanshare.js',
+  'tests/external-app-build-contract.js',
   'tests/next90-app-matrix.js',
 ];
 const results = [];
@@ -33,7 +41,7 @@ const jsFixtureDirs = [
   'pages/rkc-fixture',
   'pages/hs-fixture',
 ];
-const preexistingJsFixtures = new Set(jsFixtureDirs.filter((directory) => fs.existsSync(path.join(ROOT, directory))));
+const preexistingJsFixtures = new Set(jsFixtureDirs.filter((directory) => fs.existsSync(path.join(APP_ROOT, directory))));
 
 function walk(directory) {
   const found = [];
@@ -57,7 +65,7 @@ function appendTail(current, chunk, maxBytes = 96 * 1024) {
 function runChild(command, args, env, timeoutMs = TEST_TIMEOUT_MS) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
-      cwd: ROOT,
+      cwd: APP_ROOT,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -92,7 +100,7 @@ function runChild(command, args, env, timeoutMs = TEST_TIMEOUT_MS) {
 
 function createManagedProcess(command, args, env) {
   const child = spawn(command, args, {
-    cwd: ROOT,
+    cwd: APP_ROOT,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -238,6 +246,7 @@ async function runFlTest(file, baseEnv, dbPaths, serverState) {
   if (!dbPaths.has(group)) dbPaths.set(group, makeTempDb(group));
   const dbPath = dbPaths.get(group);
   const env = testEnv(baseEnv, file, dbPath);
+  if (file === 'tests/front-sqlite.fl') env.FL_STAGE3_SQLITE_PATH = dbPath;
   const startedAt = Date.now();
   const result = await runChild(process.execPath, [RUNNER, 'run', file], env);
   const status = !result.error && !result.timedOut && result.code === 0 ? 'PASS' : 'FAIL';
@@ -261,25 +270,25 @@ async function runJsTest(file, baseEnv, serverState) {
   const env = { ...baseEnv };
   if (file === 'tests/next90-app-matrix.js') env.FL_FRONT = `http://127.0.0.1:${FRONT_PORT}`;
   if (file === 'test-fl-comment-defn-narrow.js') {
-    if (fs.existsSync(path.join(ROOT, 'pages/cdn-fixture'))) {
+    if (fs.existsSync(path.join(APP_ROOT, 'pages/cdn-fixture'))) {
       addResult(file, 'NOT_RUN', { reason: 'pages/cdn-fixture already exists; test would overwrite it' });
       return;
     }
   }
   if (file === 'test-fl-req-key-collision.js') {
-    if (fs.existsSync(path.join(ROOT, 'pages/rkc-fixture'))) {
+    if (fs.existsSync(path.join(APP_ROOT, 'pages/rkc-fixture'))) {
       addResult(file, 'NOT_RUN', { reason: 'pages/rkc-fixture already exists; test would overwrite it' });
       return;
     }
   }
   if (file === 'test-fl-loop-humanshare.js') {
-    if (fs.existsSync(path.join(ROOT, 'pages/hs-fixture'))) {
+    if (fs.existsSync(path.join(APP_ROOT, 'pages/hs-fixture'))) {
       addResult(file, 'NOT_RUN', { reason: 'pages/hs-fixture already exists; test would overwrite it' });
       return;
     }
   }
   const startedAt = Date.now();
-  const result = await runChild(process.execPath, [path.join(ROOT, file)], env);
+  const result = await runChild(process.execPath, [path.join(APP_ROOT, file)], env);
   const status = !result.error && !result.timedOut && result.code === 0 ? 'PASS' : 'FAIL';
   addResult(file, status, {
     duration_ms: Date.now() - startedAt,
@@ -296,13 +305,13 @@ async function main() {
   if (!fs.existsSync(RUNNER)) throw new Error(`FreeLang runner not found: ${RUNNER}`);
   const allFlTests = walk(TEST_ROOT)
     .filter((file) => file.endsWith('.fl') || file.endsWith('.flx'))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    .map((file) => path.relative(APP_ROOT, file).split(path.sep).join('/'))
     .sort();
   const exclusions = allFlTests.filter((file) => EXCLUDED_FL_TESTS.has(file));
   const flTests = orderedFlTests(allFlTests.filter((file) => !EXCLUDED_FL_TESTS.has(file)));
-  const jsTests = JS_TESTS.filter((file) => fs.existsSync(path.join(ROOT, file)));
-  if (flTests.length !== 46 || jsTests.length !== 4) {
-    throw new Error(`test inventory mismatch: FreeLang=${flTests.length}/46, JS=${jsTests.length}/4`);
+  const jsTests = JS_TESTS.filter((file) => fs.existsSync(path.join(APP_ROOT, file)));
+  if (flTests.length !== EXPECTED_TESTS.freelang || jsTests.length !== EXPECTED_TESTS.js) {
+    throw new Error(`test inventory mismatch for ${ERP2_APP_MODE ? 'external ERP2' : 'language'} app: FreeLang=${flTests.length}/${EXPECTED_TESTS.freelang}, JS=${jsTests.length}/${EXPECTED_TESTS.js}`);
   }
 
   const closedPort = await getClosedPort();
@@ -365,12 +374,13 @@ async function main() {
       for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${file}${suffix}`, { force: true });
     }
     for (const directory of jsFixtureDirs) {
-      if (!preexistingJsFixtures.has(directory)) fs.rmSync(path.join(ROOT, directory), { recursive: true, force: true });
+      if (!preexistingJsFixtures.has(directory)) fs.rmSync(path.join(APP_ROOT, directory), { recursive: true, force: true });
     }
   }
 
   const summary = {
     total: results.length,
+    expected_total: EXPECTED_TESTS.freelang + EXPECTED_TESTS.js,
     pass: results.filter((item) => item.status === 'PASS').length,
     fail: results.filter((item) => item.status === 'FAIL').length,
     not_run: results.filter((item) => item.status === 'NOT_RUN').length,
@@ -381,7 +391,7 @@ async function main() {
     not_run_files: results.filter((item) => item.status === 'NOT_RUN').map((item) => ({ name: item.name, reason: item.reason })),
   };
   console.log(`SUMMARY ${JSON.stringify(summary)}`);
-  if (summary.fail > 0 || summary.not_run > 0 || summary.total !== 50) process.exitCode = 1;
+  if (summary.fail > 0 || summary.not_run > 0 || summary.total !== summary.expected_total) process.exitCode = 1;
 }
 
 main().catch((error) => {

@@ -1,0 +1,9 @@
+; Language-level SQLite contract. stage1-test-runner provides an isolated DB path.
+(define front-lang-db {:type "sqlite" :path (fl-env-get "FL_STAGE3_SQLITE_PATH")})
+(if (= (fl-env-get "FL_STAGE3_SQLITE_PATH") nil) (throw "FL_STAGE3_SQLITE_PATH is required"))
+(db-exec front-lang-db "CREATE TABLE IF NOT EXISTS front_language_contract (value TEXT NOT NULL)" [])
+(db-exec front-lang-db "DELETE FROM front_language_contract" [])
+(db-exec front-lang-db "INSERT INTO front_language_contract (value) VALUES (?)" ["sqlite-ok"])
+(let [rows (db-query front-lang-db "SELECT value FROM front_language_contract" [])]
+  (if (not (= (get (first rows) "value") "sqlite-ok")) (throw "SQLite read-after-write failed")))
+(println "FreeLang SQLite contract PASS")

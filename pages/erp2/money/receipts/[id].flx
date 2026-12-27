@@ -1,4 +1,0 @@
-(load "pages/erp2/_db.flx")
-
-(defn render [req]
-  (erp2-money-detail-page req "in"))

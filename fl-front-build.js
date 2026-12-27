@@ -80,7 +80,8 @@ function fileHash(p) {
   catch { return ''; }
 }
 
-const PAGES_DIR   = path.join(__dirname, 'pages');
+const APP_DIR     = path.resolve(process.env.FL_APP_DIR || __dirname);
+const PAGES_DIR   = path.join(APP_DIR, 'pages');
 const LANGUAGE_CONTRACT_PATH = path.join(__dirname, 'front-language.contract.json');
 
 function validateLanguageContract() {
@@ -145,8 +146,8 @@ function removeStyleBlocks(src) {
   }
   return result;
 }
-const OUT_FILE    = path.join(__dirname, '_app.fl');
-const AGENTS_FILE = path.join(__dirname, 'AGENTS.md');
+const OUT_FILE    = path.join(APP_DIR, '_app.fl');
+const AGENTS_FILE = path.join(APP_DIR, 'AGENTS.md');
 const PORT        = parseInt(process.env.PORT || '40850');
 
 // ══════════════════════════════════════════════════════════════
@@ -242,6 +243,8 @@ const FL_FRONT_HELPERS = new Set([
   'export-to-csv','export_to_csv','export-to-json','export_to_json',
   'type','type-of','type_of',
   'html-escape','html_escape',
+  // Runtime crypto helpers provided by FreeLang v11 (ls-fns omits these aliases).
+  'auth_hash_password','auth-hash-password','auth_verify_password','auth-verify-password',
   // ── MariaDB 런타임 ───────────────────────────────────────
   'mariadb_pool_connect','mariadb-pool-connect',
   'mariadb_pool_query','mariadb-pool-query',
@@ -384,8 +387,8 @@ function validateFunctions(routes, helpers, bindings) {
     for (const m of src.matchAll(/\(load\s+"([^"]+)"/g)) {
       const candidates = [
         path.resolve(path.dirname(f), m[1]),
-        path.resolve(__dirname, m[1]),
-        path.resolve(__dirname, 'pages', m[1]),
+        path.resolve(APP_DIR, m[1]),
+        path.resolve(PAGES_DIR, m[1]),
       ];
       const loadPath = candidates.find(p => { try { fs.accessSync(p); return true; } catch { return false; } });
       if (!loadPath) continue;
@@ -501,7 +504,7 @@ function scanHelperFunctions(helpers) {
 
 function generateAgentsMd(routes, helpers = []) {
   const routeList = routes.map(r =>
-    `| \`${r.route}\` | ${r.file} |`
+    `| \`${r.route}\` | ${path.relative(APP_DIR, r.file).replaceAll(path.sep, '/')} |`
   ).join('\n');
 
   const typeAnnotations = scanTypeAnnotations(routes, helpers);
@@ -795,7 +798,7 @@ function scanPages(dir, base = '') {
       routes.push({
         route:  fileToRoute(relPath),
         fnName: routeToFnName(relPath),
-        file:   'pages/' + relPath,
+        file:   fullPath,
       });
     }
   }
@@ -1246,8 +1249,8 @@ function generate(routes, bindings = [], helpers = [], appCss = '') {
     return src.replace(/\(load\s+"([^"]+)"\)/g, (_, loadFile) => {
       const candidates = [
         path.resolve(baseDir, loadFile),
-        path.resolve(__dirname, loadFile),
-        path.resolve(__dirname, 'pages', loadFile),
+        path.resolve(APP_DIR, loadFile),
+        path.resolve(PAGES_DIR, loadFile),
       ];
       const loadPath = candidates.find(p => { try { fs.accessSync(p); return true; } catch { return false; } });
       if (!loadPath) return `; (load "${loadFile}" — 파일 없음)`;
@@ -1518,10 +1521,13 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
         src = src.replace(/<style>/g, `<style>${SKL_UTILS_CSS}`);
       }
     }
-    lines.push(`; ── ${r.file} ──`);
+    const appRelativeFile = path.relative(APP_DIR, r.file).replaceAll(path.sep, '/');
+    lines.push(`; ── ${appRelativeFile} ──`);
     const smStart = lines.length + 1; // 소스맵 시작 라인
     // ^ 앵커(/m) — 주석 안의 "(defn render [req])" 같은 텍스트를 잘못 잡지 않도록
     // 줄 맨 앞의 실제 정의만 rename 한다.
+    const hasGetHandler = /^\(defn render \[\$?req\]/m.test(src);
+    const hasPostHandler = /^\(defn render_post \[\$?req\]/m.test(src);
     let renamed = src.replace(
       /^\(defn render \[\$?req\]/m,
       `(defn ${r.fnName}__inner [req]`
@@ -1540,12 +1546,13 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
         column: 1,
       };
     });
-    // 에러 래핑 핸들러 생성
-    lines.push(`(defn ${r.fnName} [req]`);
-    lines.push(`  (try (${r.fnName}__inner req)`);
-    lines.push(`    (catch $err (dev-error-page "${r.route}" (str $err)))))`);
-    const rawSrcCheck = fs.readFileSync(r.file, 'utf8');
-    if (rawSrcCheck.includes('(defn render_post [req]')) {
+    // GET/POST 각각 실제 정의가 있을 때만 wrapper를 생성한다.
+    if (hasGetHandler) {
+      lines.push(`(defn ${r.fnName} [req]`);
+      lines.push(`  (try (${r.fnName}__inner req)`);
+      lines.push(`    (catch $err (dev-error-page "${r.route}" (str $err)))))`);
+    }
+    if (hasPostHandler) {
       lines.push(`(defn ${r.fnName}_post [req]`);
       lines.push(`  (try (${r.fnName}_post__inner req)`);
       lines.push(`    (catch $err (dev-error-page "${r.route} [POST]" (str $err)))))`);
@@ -1557,9 +1564,10 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
 
   // server-get/server-post 라우트 등록
   for (const r of routes) {
-    lines.push(`(server-get "${r.route}" "${r.fnName}")`);
     const rawSrc = fs.readFileSync(r.file, 'utf8');
-    if (rawSrc.includes('(defn render_post [req]')) {
+    if (/^\(defn render \[\$?req\]/m.test(rawSrc))
+      lines.push(`(server-get "${r.route}" "${r.fnName}")`);
+    if (/^\(defn render_post \[\$?req\]/m.test(rawSrc)) {
       lines.push(`(server-post "${r.route}" "${r.fnName}_post")`);
     }
   }
@@ -1591,7 +1599,8 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
       if (curFile) accurateMap[`${curStart}-${idx - 1}`] = curFile;
       curFile = m[1];
       curStart = idx + 2; // 마커 다음 줄, 1-indexed
-      const sourceLineCount = fs.readFileSync(curFile, 'utf8').split(/\r?\n/).length;
+      const sourceFile = path.resolve(APP_DIR, curFile);
+      const sourceLineCount = fs.readFileSync(sourceFile, 'utf8').split(/\r?\n/).length;
       for (let sourceLine = 1; sourceLine <= sourceLineCount; sourceLine++) {
         accurateSourceMapLines[String(curStart + sourceLine - 1)] = {
           file: curFile,
@@ -1633,8 +1642,10 @@ if (helpers.length > 0) {
 }
 
 // CSS DSL 컴파일
-const PUBLIC_DIR = path.join(__dirname, 'public');
-const { bindings } = styleCompiler.compile(PAGES_DIR, PUBLIC_DIR);
+const PUBLIC_DIR = path.join(APP_DIR, 'public');
+const IS_EXTERNAL_APP = path.resolve(APP_DIR) !== path.resolve(__dirname);
+const GENERATED_CSS_NAME = IS_EXTERNAL_APP ? '.fl-front-generated.css' : 'app.css';
+const { bindings } = styleCompiler.compile(PAGES_DIR, PUBLIC_DIR, GENERATED_CSS_NAME);
 if (bindings.length > 0) {
   console.log(`  CSS: ${bindings.length}개 스타일 → public/app.css`);
   bindings.forEach(b => console.log(`    .${b.cls}  ←  ${b.name}`));
@@ -1645,6 +1656,13 @@ const cssFile = path.join(PUBLIC_DIR, 'app.css');
 let appCssContent = fs.existsSync(cssFile)
   ? fs.readFileSync(cssFile, 'utf8').replace(/\n/g, ' ').trim()
   : '';
+if (IS_EXTERNAL_APP) {
+  const generatedCssFile = path.join(PUBLIC_DIR, GENERATED_CSS_NAME);
+  if (fs.existsSync(generatedCssFile)) {
+    const generatedCss = fs.readFileSync(generatedCssFile, 'utf8').replace(/\n/g, ' ').trim();
+    if (generatedCss) appCssContent += (appCssContent ? ' ' : '') + generatedCss;
+  }
+}
 
 // CSS 페어링: pages/*.flx → pages/*.css 자동 감지 (2026-06-01 Phase A)
 for (const route of routes) {
@@ -1718,7 +1736,7 @@ function checkAllParens(routes, helpers) {
       err = `미닫힘 '${t.c}' (line ${errLine}, 총 ${st.length}개)`;
     }
     if (err) {
-      const file = path.relative(__dirname, f).replaceAll(path.sep, '/');
+      const file = path.relative(APP_DIR, f).replaceAll(path.sep, '/');
       issue('error', 'syntax', file, errLine, err);
       errors.push(`  \x1b[31m✗\x1b[0m ${file}:${errLine} — ${err}`);
     }
@@ -2157,8 +2175,8 @@ function detectNameCollisions(routes, helpers) {
     for (const m of src.matchAll(/\(load\s+"([^"]+)"/g)) {
       const candidates = [
         path.resolve(path.dirname(f), m[1]),
-        path.resolve(__dirname, m[1]),
-        path.resolve(__dirname, 'pages', m[1]),
+        path.resolve(APP_DIR, m[1]),
+        path.resolve(PAGES_DIR, m[1]),
       ];
       const lp = candidates.find(p => { try { fs.accessSync(p); return true; } catch { return false; } });
       if (!lp) continue;
@@ -2383,7 +2401,7 @@ function checkSingleCharShadow(routes, helpers) {
   const hits = [];
   for (const f of allFiles) {
     let src; try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
-    const code = stripComments(src);
+    const code = maskStringsPreserveLines(stripComments(src));
     const base = path.basename(f);
     for (const m of code.matchAll(/\((?:defn\s+[\w$-]+|fn)\s+\[([^\]]*)\]/g))
       for (const p of m[1].split(/\s+/).filter(Boolean)) {
@@ -2541,7 +2559,7 @@ function checkHelperLetShadow(routes, helpers) {
   }
 }
 
-// #7 json-parse(하이픈) — 서버 컨텍스트에서 깨져 style 헬퍼 s 등으로 오염된 적 있음
+// #7 json-parse(하이픈) — 서버 컨텍스트에서는 json_parse(underscore) 사용.
 function checkJsonParseHyphen(routes, helpers) {
   const allFiles = [...helpers, ...routes.map(r => r.file)];
   const hits = [];
@@ -3084,7 +3102,7 @@ const buildState = {
   sourceMapLines,
 };
 try {
-  fs.writeFileSync(path.join(__dirname, '.build-state.json'), JSON.stringify(buildState, null, 2), 'utf8');
+  fs.writeFileSync(path.join(APP_DIR, '.build-state.json'), JSON.stringify(buildState, null, 2), 'utf8');
 } catch {}
 
 if (JSON_MODE) {

@@ -5,14 +5,14 @@
 
 (defn fetch-user [id]
   (let [res (front-http-get (str (SHOP_API) "/api/users/" id))
-        p   (json_parse (get res "body"))]
-    (if (get p "ok") (get p "data") nil)))
+        parsed (try (json_parse (get res "body")) (catch $e nil))]
+    (if (and parsed (get parsed "ok")) (get parsed "data") nil)))
 
 (defn fetch-orders [uid]
   (let [res (front-http-get (str (SHOP_API) "/api/orders/user/" uid))
-        p   (json_parse (get res "body"))]
-    (if (get p "ok")
-      (?? (get (get p "data") "orders") [])
+        parsed (try (json_parse (get res "body")) (catch $e nil))]
+    (if (and parsed (get parsed "ok"))
+      (?? (get (get parsed "data") "orders") [])
       [])))
 
 (defn status-chip [status]

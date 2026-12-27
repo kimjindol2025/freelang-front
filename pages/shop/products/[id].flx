@@ -5,8 +5,8 @@
 
 (defn fetch-product [id]
   (let [res    (front-http-get (str (shop-api-base) "/api/products/" id))
-        parsed (json_parse (get res "body"))]
-    (if (get parsed "ok") (get parsed "data") nil)))
+        parsed (try (json_parse (get res "body")) (catch $e nil))]
+    (if (and parsed (get parsed "ok")) (get parsed "data") nil)))
 
 ;; 장바구니 담기 Island — 서버 props를 FreeLang 언어 경계로 전달
 (island AddToCart []

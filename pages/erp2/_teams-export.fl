@@ -1,9 +1,0 @@
-(defn erp2-csv-field [value]
-  (str "\"" (str-replace-in (str (or value "")) "\"" "\"\"") "\""))
-
-(defn erp2-csv-team-rows [rows]
-  (if (= (length rows) 0) ""
-    (str "\r\n" (erp2-csv-field (get (first rows) "name")) ","
-      (erp2-csv-field (get (first rows) "leader_name")) ","
-      (erp2-csv-field (get (first rows) "sort_order"))
-      (erp2-csv-team-rows (rest rows)))))

@@ -1,0 +1,11 @@
+; Executed by external-app-build-contract.js against an isolated generated app.
+(define front-contract-base (fl-env-get "FL_TEST_BASE_URL"))
+(define front-multipart-res
+  (http_request_multipart "POST" (str front-contract-base "/contract/multipart") {} {"label" "field-ok"} "upload" "stage3.txt" "text/plain" "SGVsbG8="))
+(if (not (= (get front-multipart-res "status") 200)) (throw (str "multipart status: " (get front-multipart-res "status"))))
+(define front-multipart-body (json-parse (get front-multipart-res "body")))
+(if (not (= (get front-multipart-body "label") "field-ok")) (throw "multipart text field missing"))
+(if (not (= (get front-multipart-body "filename") "stage3.txt")) (throw "multipart file name missing"))
+(if (not (= (get front-multipart-body "size") 5)) (throw "multipart file size mismatch"))
+(println (str "UPLOAD_PATH=" (get front-multipart-body "path")))
+(println "FreeLang multipart contract PASS")

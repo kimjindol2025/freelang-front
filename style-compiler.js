@@ -243,7 +243,7 @@ function extractStyles(content) {
 // ══════════════════════════════════════════════════════════════
 // 메인 컴파일 함수
 // ══════════════════════════════════════════════════════════════
-function compile(pagesDir, outDir) {
+function compile(pagesDir, outDir, outputName = 'app.css') {
   const allStyles  = new Map();
   const buildWarns = [];
 
@@ -270,7 +270,7 @@ function compile(pagesDir, outDir) {
   }
 
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-  const cssPath  = path.join(outDir, 'app.css');
+  const cssPath  = path.join(outDir, outputName);
   const cssLines = ['/* FL-Front 자동 생성 — 직접 수정 금지 */'];
   const bindings = [];
 

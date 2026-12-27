@@ -28,7 +28,7 @@
   (do
     (map (fn [code] (db-exec pos-db "INSERT OR IGNORE INTO pos_businesses(code,name) VALUES (?,?)" [code code])) pos-biz)
     (map (fn [code] (db-exec pos-db "INSERT OR IGNORE INTO pos_price_settings(business_id,rounding) SELECT id,10 FROM pos_businesses WHERE code=?" [code])) pos-biz)))
-(defn state [] (let [r (db-query pos-db "SELECT payload FROM pos_state WHERE id=1" [])] (if (= (length r) 0) nil (try (json-parse (get (first r) "payload")) (catch $e nil)))))
+(defn state [] (let [r (db-query pos-db "SELECT payload FROM pos_state WHERE id=1" [])] (if (= (length r) 0) nil (try (json_parse (get (first r) "payload")) (catch $e nil)))))
 (defn imported? [] (> (length (db-query pos-db "SELECT source FROM pos_imports WHERE source='marketPosV1'" [])) 0))
 (defn rows [sql] (db-query pos-db sql []))
 (defn catalog-items [biz]

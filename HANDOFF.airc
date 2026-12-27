@@ -6,7 +6,7 @@
   "runtime_path": "/home/kim/kim/skl/freelang-front/runtime/bootstrap.js",
   "repo": "https://gogs.dclub.kr/kim/freelang-front",
   "read_order": "1. HANDOFF.airc(이 파일) → 2. FRONT-LANG.md → 3. AGENTS.md(빌드 자동) → 4. SYNTAX.airc",
-  "last_commit": "2ab6dd4",
+  "last_commit": "8668a84 (work/erp2-split; stage 3 uncommitted)",
   "checkpoint_skill": "/kim-complete (~/.claude/skills/kim-complete/) — gogs superset, SHA+API 검증 필수",
   "ports": {
     "app": 40860,
@@ -334,13 +334,14 @@
   "2026-12-27": {
     "base": "/home/kim/kim/platform/freelang-front-dev (branch dev, d06677b)",
     "note": "아래 path/repo 등 2026-07-27 항목은 옛 정보",
-    "status": "docs/PRD-1.0.md 3절",
-    "next": "2단계 검수 후 커밋 여부 결정 (푸시 0)",
+    "status": "stage3 complete; review pending",
+    "next": "검수 완료 후 커밋, 그 커밋 해시로 ERP2 lock 갱신 (푸시 0)",
     "uncommitted": [
       "HANDOFF.airc",
       "docs/PRD-1.0.md",
       "docs/ERP2-SPLIT-PLAN.md",
-      "docs/WORKORDER-STAGE1.md"
+      "docs/WORKORDER-STAGE1.md",
+      "docs/WORKORDER-STAGE3.md"
     ],
     "decisions": "erp2 분리(Kim), 경고 0 유지(총감독)",
     "stage1": {
@@ -359,7 +360,10 @@
         "fail": 1,
         "not_run": 0,
         "failure": "test-fl-loop-humanshare.js: expected converged=true on human-only fixture; runtime result was false",
-        "excluded_from_46": ["tests/fixtures/front-invalid-parens.flx", "tests/island.test.flx"]
+        "excluded_from_46": [
+          "tests/fixtures/front-invalid-parens.flx",
+          "tests/island.test.flx"
+        ]
       },
       "fx_capabilities": {
         "missing_feature_count": 0,
@@ -372,15 +376,32 @@
     },
     "stage2": {
       "branch": "work/fix-2 (base 418bffb)",
-      "round_arity": {"before": 16, "after": 0, "typecheck_exit": 0, "typecheck_ms": 20092},
+      "round_arity": {
+        "before": 16,
+        "after": 0,
+        "typecheck_exit": 0,
+        "typecheck_ms": 20092
+      },
       "get_500": {
         "before": 3,
         "after": 0,
-        "routes": ["/shop", "/examples/32-afldb-batch-write", "/examples/35-date-contract"],
-        "verified_statuses": [200, 200, 200]
+        "routes": [
+          "/shop",
+          "/examples/32-afldb-batch-write",
+          "/examples/35-date-contract"
+        ],
+        "verified_statuses": [
+          200,
+          200,
+          200
+        ]
       },
       "gates": {
-        "ai_contract": {"pass": 4, "total": 4, "exit": 0},
+        "ai_contract": {
+          "pass": 4,
+          "total": 4,
+          "exit": 0
+        },
         "front_language_conformance": {
           "pass": 34,
           "total": 35,
@@ -388,12 +409,127 @@
           "reason": "192 raw db-query/db-exec calls remain in ERP2 route files; reviewer directed that ERP2 DB calls stay unchanged until its split"
         }
       },
-      "verify_stage1": {"pass": 50, "total": 50, "fail": 0, "not_run": 0},
-      "build": {"routes": 221, "errors": 0, "warnings": 11, "island_pass": "12/12"},
+      "verify_stage1": {
+        "pass": 50,
+        "total": 50,
+        "fail": 0,
+        "not_run": 0
+      },
+      "build": {
+        "routes": 221,
+        "errors": 0,
+        "warnings": 11,
+        "island_pass": "12/12"
+      },
       "json_parse_rule": "server json_parse; Island json-parse; fl-front-build.js generator and FRONT-LANG.md updated",
       "reliable_build_diagnostics": "6ebd218 is not an ancestor of 418bffb; current checkRouteShadow already contains the commit's static-before-dynamic order condition, so no merge or duplicate port",
       "push": 0,
       "commit": 0
+    },
+    "stage3": {
+      "branch": "work/erp2-split (base 8668a84)",
+      "split": {
+        "transferred_files": 113,
+        "pages": 71,
+        "tests": 41,
+        "public_assets": 1,
+        "language_commit_pin": "8668a846cb5175f91a11ce52b15c2462530961a4",
+        "language_routes": {
+          "before": 221,
+          "after": 157
+        },
+        "external_erp2_routes": 64
+      },
+      "build": {
+        "language": {
+          "routes": 157,
+          "errors": 0,
+          "warnings": 0
+        },
+        "external_erp2": {
+          "routes": 64,
+          "errors": 0,
+          "warnings": 0
+        }
+      },
+      "tests": {
+        "stage1_before_split": {
+          "pass": 52,
+          "total": 52,
+          "fail": 0
+        },
+        "stage1_after_split": {
+          "pass": 11,
+          "total": 11,
+          "fail": 0,
+          "freelang": 6,
+          "js": 5
+        },
+        "erp2_external": {
+          "pass": 41,
+          "total": 41,
+          "fail": 0
+        },
+        "note": "Stage2 baseline was 50/50; stage3 added the SQLite and external-app build/POST/multipart contracts (+2). 41 ERP2 tests moved outside the language test runner; erp2.http-large-body.fl remains in language tests."
+      },
+      "typecheck": {
+        "exit": 0,
+        "source_files_passed": 16,
+        "source_files_excluded_generated": 1,
+        "generated_app": "PASS"
+      },
+      "gates": {
+        "front_language_conformance": {
+          "pass": 34,
+          "total": 34,
+          "exit": 0
+        },
+        "ai_contract": {
+          "pass": 4,
+          "total": 4,
+          "exit": 0
+        }
+      },
+      "get_check": {
+        "routes": 157,
+        "completed": 155,
+        "status_histogram": {
+          "200": 138,
+          "302": 6,
+          "401": 1,
+          "404": 6,
+          "405": 4
+        },
+        "http_500": 0,
+        "streaming_routes_unverified": [
+          "/api/metrics/stream",
+          "/api/alerts/stream"
+        ]
+      },
+      "warnings": {
+        "stage2_before": 11,
+        "stage3_after": 0
+      },
+      "push": 0,
+      "commit": 0,
+      "review_followups": {
+        "json_parse_rule": "restored 2-stage diagnostic direction; server/SSR/API calls use json_parse; Island json-parse convention preserved",
+        "fixed_test_inventory": {
+          "language": {
+            "freelang": 6,
+            "js": 5
+          },
+          "external_erp2": {
+            "freelang": 41,
+            "js": 0
+          }
+        },
+        "lockfile": {
+          "path": "/home/kim/kim/apps/freelang-erp2/freelang-front.lock.json",
+          "current_commit": "8668a846cb5175f91a11ce52b15c2462530961a4",
+          "update": "after reviewed stage3 commit, replace with that commit hash"
+        }
+      }
     }
   }
 }

@@ -1,0 +1,6 @@
+; Executed by external-app-build-contract.js against an isolated generated app.
+(define front-contract-base (fl-env-get "FL_TEST_BASE_URL"))
+(define front-post-res (http_request_timeout "POST" (str front-contract-base "/contract/post-only") {"Content-Type" "application/json"} "{\"content\":\"post-ok\"}" 5000))
+(if (not (= (get front-post-res "status") 200)) (throw (str "POST status: " (get front-post-res "status"))))
+(if (not (str_includes (get front-post-res "body") "post-ok")) (throw "POST body was not parsed by the server"))
+(println "FreeLang POST contract PASS")
