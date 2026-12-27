@@ -15,6 +15,7 @@
     "build": "node fl-front-build.js",
     "build:json": "node fl-front-build.js --json",
     "typecheck": "node scripts/front-typecheck.js",
+    "verify:stage1": "node scripts/stage1-test-runner.js",
     "statecheck": "node scripts/state-contract-gate.js",
     "ssecheck": "node scripts/sse-contract-gate.js",
     "spacheck": "node scripts/spa-contract-gate.js",

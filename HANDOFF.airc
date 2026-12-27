@@ -330,5 +330,45 @@
       "status": "resolved",
       "note": "error-api.fl에 구현. (load ...) 로 정상 로드. build --json issues:0 확인."
     }
-  ]
+  ],
+  "2026-12-27": {
+    "base": "/home/kim/kim/platform/freelang-front-dev (branch dev, d06677b)",
+    "note": "아래 path/repo 등 2026-07-27 항목은 옛 정보",
+    "status": "docs/PRD-1.0.md 3절",
+    "next": "1단계 검수 후 커밋 여부 결정 (푸시 0)",
+    "uncommitted": [
+      "HANDOFF.airc",
+      "docs/PRD-1.0.md",
+      "docs/ERP2-SPLIT-PLAN.md",
+      "docs/WORKORDER-STAGE1.md"
+    ],
+    "decisions": "erp2 분리(Kim), 경고 0 유지(총감독)",
+    "stage1": {
+      "branch": "work/verify-1 (base d06677b)",
+      "typecheck": {
+        "duration_ms": 19464,
+        "under_120_seconds": true,
+        "source_fl": "58/59 checked; 58 PASS, 0 FAIL, 0 NOT_RUN; _app.fl excluded and checked separately",
+        "generated": "FAIL in 2028ms; 16 round arity errors; npm run typecheck exits 1",
+        "cause": "fl-tools check <root> classifies this repo as AIRC because root contains .airc specs, then enters a slow compatibility path; direct FX file checks finish quickly"
+      },
+      "tests": {
+        "command": "npm run verify:stage1",
+        "total": 50,
+        "pass": 49,
+        "fail": 1,
+        "not_run": 0,
+        "failure": "test-fl-loop-humanshare.js: expected converged=true on human-only fixture; runtime result was false",
+        "excluded_from_46": ["tests/fixtures/front-invalid-parens.flx", "tests/island.test.flx"]
+      },
+      "fx_capabilities": {
+        "missing_feature_count": 0,
+        "missing_convenience_api_count": 1,
+        "missing_convenience_api": "server_sse name absent; server_hold_response/server_send_held are available",
+        "multipart": "server_req_files and server_req_fields available",
+        "sqlite": "db_query/db_exec available; FX-STATUS.md lists fxb_sqlite_open/query/exec/query_p/exec_p/one/close"
+      },
+      "cleanup": "temporary /tmp DBs and runner-owned JS fixtures removed; no FX connection or edit; no commit or push"
+    }
+  }
 }
