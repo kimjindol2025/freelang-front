@@ -79,7 +79,7 @@
 
 ### FreeLang 금지 (TOP)
 - (map arr fn) → (map fn arr) · (def x) → (define x)
-- json_parse → json-parse · nil? → (= x nil)
+- 서버/SSR/API JSON: json_parse · Island/브라우저 JSON: json-parse · nil? → (= x nil)
 - (catch $e []) → (catch $e nil)
 
 ### 운영
@@ -403,6 +403,8 @@ python3 /home/kimjin/freelang-v11/scripts/check-parens.py pages/mypage.flx
 | `/photos/api` | pages/photos/api.flx |
 | `/photos` | pages/photos/index.flx |
 | `/playground` | pages/playground.flx |
+| `/pos/api` | pages/pos/api.flx |
+| `/pos` | pages/pos/index.flx |
 | `/prompts/api` | pages/prompts/api.flx |
 | `/prompts` | pages/prompts/index.flx |
 | `/reading/api` | pages/reading/api.flx |

@@ -335,7 +335,7 @@
     "base": "/home/kim/kim/platform/freelang-front-dev (branch dev, d06677b)",
     "note": "아래 path/repo 등 2026-07-27 항목은 옛 정보",
     "status": "docs/PRD-1.0.md 3절",
-    "next": "1단계 검수 후 커밋 여부 결정 (푸시 0)",
+    "next": "2단계 검수 후 커밋 여부 결정 (푸시 0)",
     "uncommitted": [
       "HANDOFF.airc",
       "docs/PRD-1.0.md",
@@ -369,6 +369,31 @@
         "sqlite": "db_query/db_exec available; FX-STATUS.md lists fxb_sqlite_open/query/exec/query_p/exec_p/one/close"
       },
       "cleanup": "temporary /tmp DBs and runner-owned JS fixtures removed; no FX connection or edit; no commit or push"
+    },
+    "stage2": {
+      "branch": "work/fix-2 (base 418bffb)",
+      "round_arity": {"before": 16, "after": 0, "typecheck_exit": 0, "typecheck_ms": 20092},
+      "get_500": {
+        "before": 3,
+        "after": 0,
+        "routes": ["/shop", "/examples/32-afldb-batch-write", "/examples/35-date-contract"],
+        "verified_statuses": [200, 200, 200]
+      },
+      "gates": {
+        "ai_contract": {"pass": 4, "total": 4, "exit": 0},
+        "front_language_conformance": {
+          "pass": 34,
+          "total": 35,
+          "fail": 1,
+          "reason": "192 raw db-query/db-exec calls remain in ERP2 route files; reviewer directed that ERP2 DB calls stay unchanged until its split"
+        }
+      },
+      "verify_stage1": {"pass": 50, "total": 50, "fail": 0, "not_run": 0},
+      "build": {"routes": 221, "errors": 0, "warnings": 11, "island_pass": "12/12"},
+      "json_parse_rule": "server json_parse; Island json-parse; fl-front-build.js generator and FRONT-LANG.md updated",
+      "reliable_build_diagnostics": "6ebd218 is not an ancestor of 418bffb; current checkRouteShadow already contains the commit's static-before-dynamic order condition, so no merge or duplicate port",
+      "push": 0,
+      "commit": 0
     }
   }
 }

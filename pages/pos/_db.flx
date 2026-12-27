@@ -45,7 +45,7 @@
 (defn purchases [biz] (db-query pos-db "SELECT p.*,s.name AS supplier_name FROM pos_purchases p JOIN pos_suppliers s ON s.id=p.supplier_id JOIN pos_items i ON i.id=p.item_id WHERE i.business_id=(SELECT id FROM pos_businesses WHERE code=?) ORDER BY p.id DESC LIMIT 200" [biz]))
 (defn supplier-payments [] (db-query pos-db "SELECT p.*,s.name AS supplier_name FROM pos_supplier_payments p JOIN pos_suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC LIMIT 100" []))
 (defn stock-ins [] (db-query pos-db "SELECT x.*,i.name AS item_label FROM pos_stock_ins x LEFT JOIN pos_items i ON i.id=x.item_id ORDER BY x.id DESC LIMIT 100" []))
-(defn positive-int? [v] (and (not (= v nil)) (>= v 0) (= v (round v 0))))
+(defn positive-int? [v] (and (not (= v nil)) (>= v 0) (= v (round v))))
 (defn sale-factor [item sell-unit]
   (if (= item nil) nil
     (if (= sell-unit (get item "unit")) 1
@@ -55,7 +55,7 @@
     (if (= sell-unit (get item "unit")) (get item "price")
       (if (and (= sell-unit (get item "purchase_unit")) (> (get item "purchase_factor") 1)) (get item "pack_price") nil))))
 (defn sale-qty-valid? [item sell-unit qty]
-  (or (= sell-unit (get item "unit")) (= qty (round qty 0))))
+  (or (= sell-unit (get item "unit")) (= qty (round qty))))
 (defn line-stock-factor [item line]
   (let [sell-unit (get line "unit") configured (pos-sale-factor item sell-unit) raw (get line "base_factor") override (str-to-num raw)]
     (if (= configured nil) nil
@@ -186,8 +186,8 @@
     (let [line (first lines) id (str-to-num (get line "item_id")) qty (str-to-num (get line "qty")) cost (str-to-num (get line "cost"))
           item (first (db-query pos-db "SELECT id,purchase_factor,purchase_unit,unit FROM pos_items WHERE id=? AND business_id=(SELECT id FROM pos_businesses WHERE code=?) AND active=1" [id biz]))
           factor (if (or (= (get line "base_factor") nil) (= (get line "base_factor") "")) (get item "purchase_factor") (str-to-num (get line "base_factor")))]
-      (and (not (= id nil)) (not (= qty nil)) (> qty 0) (or (= (get item "purchase_unit") (get item "unit")) (= qty (round qty 0))) (not (= cost nil)) (>= cost 0)
-           (<= qty 1000000) (= cost (round cost 0)) (not (= item nil)) (not (= factor nil)) (> factor 0) (<= factor 1000000) (> (get item "purchase_factor") 0)
+      (and (not (= id nil)) (not (= qty nil)) (> qty 0) (or (= (get item "purchase_unit") (get item "unit")) (= qty (round qty))) (not (= cost nil)) (>= cost 0)
+           (<= qty 1000000) (= cost (round cost)) (not (= item nil)) (not (= factor nil)) (> factor 0) (<= factor 1000000) (> (get item "purchase_factor") 0)
            (or (not (= (get item "purchase_unit") (get item "unit"))) (= factor 1))
            (pos-valid-purchase-tail? (rest lines) biz)))))
 (defn save-purchase-lines [supplier-id batch-id date credit adjust rounding lines]
@@ -195,8 +195,8 @@
     (let [line (first lines) item-id (str-to-num (get line "item_id")) qty (str-to-num (get line "qty")) cost (str-to-num (get line "cost"))
           item (get-item item-id) factor (if (or (= (get line "base_factor") nil) (= (get line "base_factor") "")) (str-to-num (get item "purchase_factor")) (str-to-num (get line "base_factor"))) base-cost (/ cost factor) margin (str-to-num (or (get line "margin") (get item "margin")))
           price-raw (get line "price")
-          price (if (or (= price-raw nil) (= price-raw "")) (* (round (/ (* base-cost (+ 100 margin)) rounding) 0) rounding) (str-to-num price-raw))
-          total (round (* qty cost) 0)]
+          price (if (or (= price-raw nil) (= price-raw "")) (* (round (/ (* base-cost (+ 100 margin)) rounding)) rounding) (str-to-num price-raw))
+          total (round (* qty cost))]
       (db-exec pos-db "INSERT INTO pos_purchases(batch_id,purchase_date,supplier_id,item_id,item_name,qty,unit,base_factor,cost,total,credit) VALUES(?,COALESCE(NULLIF(?,''),date('now','localtime')),?,?,?,?,?,?,?,?,?)"
         [batch-id date supplier-id item-id (get item "name") qty (get item "purchase_unit") factor cost total (if credit 1 0)])
       (db-exec pos-db "UPDATE pos_items SET stock=stock+?,cost=?,supplier_id=?,margin=CASE WHEN ?=1 THEN ? ELSE margin END,price=CASE WHEN ?=1 THEN ? ELSE price END WHERE id=?"
@@ -235,7 +235,7 @@
           item (first (db-query pos-db "SELECT * FROM pos_items WHERE id=? AND business_id=(SELECT id FROM pos_businesses WHERE code=?) AND active=1" [id biz]))
           factor (pos-line-stock-factor item line) price (pos-sale-unit-price item sell-unit)]
       (if (or (= qty nil) (<= qty 0) (> qty 1000000) (= item nil) (= factor nil) (= price nil) (not (pos-sale-qty-valid? item sell-unit qty))) (throw "invalid line") nil)
-      (+ (round (* qty price) 0) (cart-db-total biz (rest lines))))))
+      (+ (round (* qty price)) (cart-db-total biz (rest lines))))))
 (defn checkout-lines [sale-id biz lines]
   (if (= (length lines) 0) true
     (let [line (first lines) id (str-to-num (get line "id")) qty (str-to-num (get line "qty")) sell-unit (get line "unit")
@@ -243,7 +243,7 @@
       (if (or (= item nil) (= qty nil) (<= qty 0) (> qty 1000000) (= factor nil) (= price nil) (not (pos-sale-qty-valid? item sell-unit qty))) (throw "invalid line") nil)
       (let [changed (db-exec pos-db "UPDATE pos_items SET stock=stock-? WHERE id=? AND business_id=(SELECT id FROM pos_businesses WHERE code=?) AND active=1 AND stock>=?" [stock-qty id biz stock-qty])]
         (if (= (get changed "affectedRows") 0) (throw "stock unavailable") nil))
-      (db-exec pos-db "INSERT INTO pos_sale_lines(sale_id,item_id,item_name,qty,unit,base_factor,unit_price,total) VALUES(?,?,?,?,?,?,?,?)" [sale-id id (get item "name") qty sell-unit factor price (round (* qty price) 0)])
+      (db-exec pos-db "INSERT INTO pos_sale_lines(sale_id,item_id,item_name,qty,unit,base_factor,unit_price,total) VALUES(?,?,?,?,?,?,?,?)" [sale-id id (get item "name") qty sell-unit factor price (round (* qty price))])
       (checkout-lines sale-id biz (rest lines)))))
 (defn checkout [biz customer-id payment delivery-address delivery-phone lines]
   (let [cust-id (if (= customer-id "") nil (str-to-num customer-id))]

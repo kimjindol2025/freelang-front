@@ -2,3 +2,14 @@
 (island DateContract []
   (h "span" {:data-test "date-add-days"}
     (date-add-days "2024-02-28" 2)))
+
+(defn render [req]
+  (layout-html "35 · 날짜 계약"
+    (str
+      (h "main" {:style "max-width:560px;margin:0 auto;padding:40px 24px"}
+        (str
+          (h "h1" {} "35 · 날짜 계약")
+          (h "p" {} "윤년 경계를 넘는 날짜 계산을 FreeLang primitive로 검증합니다.")
+          "ISLAND_PLACEHOLDER"))
+      "ISLAND_SCRIPTS")
+    req))

@@ -70,7 +70,7 @@
             (h "span" {:style "display:inline-block;margin-top:6px;font-size:.72rem;font-weight:700;color:#6366f1;background:#eef2ff;border-radius:999px;padding:3px 8px"}
               (str "id " id))))
         (h "p" {:style "margin:0;color:#4b5563;line-height:1.7;white-space:pre-wrap"} body)
-        (h "p" {:style "margin:12px 0 0;color:#9ca3af;font-size:.75rem"} (str "updated " updated)))))
+        (h "p" {:style "margin:12px 0 0;color:#9ca3af;font-size:.75rem"} (str "updated " updated))))))
 
 (defn render [req]
   (let [rows (batch-demo-rows)
@@ -160,4 +160,3 @@
       (do
         (batch-demo-add title body)
         (server-redirect "/examples/32-afldb-batch-write?created=1")))))
-)

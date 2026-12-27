@@ -601,7 +601,7 @@ function generateAgentsMd(routes, helpers = []) {
 
 ### FreeLang 금지 (TOP)
 - (map arr fn) → (map fn arr) · (def x) → (define x)
-- json_parse → json-parse · nil? → (= x nil)
+- 서버/SSR/API JSON: json_parse · Island/브라우저 JSON: json-parse · nil? → (= x nil)
 - (catch $e []) → (catch $e nil)
 
 ### 운영

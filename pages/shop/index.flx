@@ -10,8 +10,9 @@
                (not (or (nil? category) (= category ""))) (str base "&category=" category)
                true                                       base)
         res    (front-http-get url)
-        parsed (json_parse (get res "body"))]
-    (if (get parsed "ok")
+        body   (?? (get res "body") "")
+        parsed (if (= body "") nil (try (json_parse body) (catch $e nil)))]
+    (if (and (not (= parsed nil)) (get parsed "ok"))
       (?? (get (get parsed "data") "data") (get parsed "data"))
       [])))
 

@@ -17,10 +17,12 @@ function run(file, args) {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, FL_HTTP_ALLOW: '127.0.0.1,localhost' },
+    maxBuffer: 16 * 1024 * 1024,
   });
   return {
     command: [process.execPath, file, ...args].join(' '),
     code: result.status === null ? 1 : result.status,
+    error: result.error?.message || '',
     stdout: result.stdout || '',
     stderr: result.stderr || '',
   };
@@ -64,10 +66,10 @@ const diagnostics = Array.isArray(buildJson?.issues) ? buildJson.issues : [];
 const errors = diagnostics.filter((issue) => issue.severity === 'error');
 const checks = [
   check('build_exit', build.code === 0, `exit=${build.code}`),
-  check('build_json', Boolean(buildJson), 'expected compiler JSON output'),
+  check('build_json', Boolean(buildJson), buildJson ? 'compiler JSON parsed' : (build.error || 'expected compiler JSON output')),
   check('diagnostics', errors.length === 0, `issues=${diagnostics.length} errors=${errors.length}`),
   check('manifest_schema', manifest.code === 0 && manifestJson?.schema === 'fl-manifest/1',
-    manifestJson?.schema || `exit=${manifest.code}`),
+    manifestJson?.schema || manifest.error || `exit=${manifest.code}`),
 ];
 
 const result = {
@@ -76,8 +78,21 @@ const result = {
   repoCommit: commit,
   pass: checks.every((item) => item.status === 'PASS'),
   checks,
-  build: buildJson || { exit: build.code },
-  manifest: manifestJson || { exit: manifest.code },
+  build: {
+    exit: build.code,
+    ok: buildJson?.ok === true,
+    elapsed_ms: buildJson?.elapsed ?? null,
+    route_count: Array.isArray(buildJson?.routes) ? buildJson.routes.length : null,
+    issue_count: diagnostics.length,
+    error_count: errors.length,
+    error: build.error || '',
+  },
+  manifest: {
+    exit: manifest.code,
+    schema: manifestJson?.schema || null,
+    route_count: Array.isArray(manifestJson?.routes) ? manifestJson.routes.length : null,
+    error: manifest.error || '',
+  },
 };
 
 if (jsonOnly || !process.stdout.isTTY) {
@@ -86,4 +101,4 @@ if (jsonOnly || !process.stdout.isTTY) {
   for (const item of checks) console.log(`${item.name}=${item.status} ${item.detail}`);
   console.log(`AI_GATE=${result.pass ? 'PASS' : 'FAIL'} COMMIT=${commit}`);
 }
-process.exit(result.pass ? 0 : 1);
+process.exitCode = result.pass ? 0 : 1;

@@ -206,7 +206,8 @@ FL_HTTP_ALLOW=127.0.0.1,localhost node fl-front-build.js
 | `(filter arr fn)` | **`(filter fn arr)`** |
 | `(merge a b)` | `(obj-merge a b)` |
 | `(if-let [x expr] …)` | `(if-let [[x expr]] …)` |
-| `json_parse` (하이픈 없음) | `json-parse` |
+| 서버/SSR/API JSON 파싱 | **`json_parse`** |
+| Island/브라우저 JSON 파싱 | **`json-parse`** |
 | `server-html` in stdlib | `server_html` |
 | `str-split` | `regex_split` |
 | `nil?` | `(= x nil)` |
