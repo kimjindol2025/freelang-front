@@ -1,0 +1,21 @@
+(define ERP2-LEDGER-TEST-DB (str (or (shell_env "ERP2_DB_PATH") "")))
+(if (not (= (str-slice ERP2-LEDGER-TEST-DB 0 15) "/tmp/erp2-test-"))
+  (throw "ERP2 tests require a fresh /tmp/erp2-test-*.db path"))
+
+(load "../pages/erp2/_db.flx")
+(db-exec ERP2-DB "INSERT INTO erp2_items(code,name,unit,stock) VALUES('LEDGER-T','수불 테스트 품목','EA',0)" [])
+(define ERP2-LEDGER-ITEM (get (first (db-query ERP2-DB "SELECT id FROM erp2_items WHERE code='LEDGER-T'" [])) "id"))
+(db-exec ERP2-DB "INSERT INTO erp2_warehouses(code,name,kind) VALUES('LEDGER-W','수불 테스트 창고','warehouse')" [])
+(define ERP2-LEDGER-WH (get (first (db-query ERP2-DB "SELECT id FROM erp2_warehouses WHERE code='LEDGER-W'" [])) "id"))
+(db-exec ERP2-DB "INSERT INTO erp2_warehouse_moves(item_id,warehouse_id,qty_change,move_type,ref_no,created_at) VALUES(?,?,10,'opening','LEDGER-OPEN','2026-01-01 09:00:00'),(?,?,5,'purchase_in','LEDGER-IN','2026-01-02 09:00:00'),(?,?, -2,'sale_out','LEDGER-OUT','2026-01-03 09:00:00')"
+  [ERP2-LEDGER-ITEM ERP2-LEDGER-WH ERP2-LEDGER-ITEM ERP2-LEDGER-WH ERP2-LEDGER-ITEM ERP2-LEDGER-WH])
+
+(define ERP2-LEDGER-ALL (erp2-stock-ledger-rows 0 0 "" ""))
+(if (not (= (length ERP2-LEDGER-ALL) 3)) (throw "stock ledger did not return all movements"))
+(if (not (= (get (first ERP2-LEDGER-ALL) "running_qty") 13)) (throw "stock ledger running balance is wrong"))
+(define ERP2-LEDGER-FILTERED (erp2-stock-ledger-rows ERP2-LEDGER-ITEM ERP2-LEDGER-WH "2026-01-02" "2026-01-03"))
+(if (not (= (length ERP2-LEDGER-FILTERED) 2)) (throw "stock ledger item/warehouse/date filters failed"))
+(if (not (= (get (first ERP2-LEDGER-FILTERED) "running_qty") 13)) (throw "date-filtered running balance lost earlier movements"))
+(if (not (= (length (erp2-stock-ledger-rows 999 0 "" "")) 0)) (throw "stock ledger item filter leaked other rows"))
+
+(println "ERP2 ledger scenarios passed (movement order, cumulative balance, filters)")

@@ -1,0 +1,25 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-load-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str (h "td" {} (get (first rows) "assignee_name"))
+      (h "td" {:style "text-align:right"} (get (first rows) "work_count"))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "remaining_qty")))
+      (h "td" {} (or (get (first rows) "next_due") "-"))))
+      (erp2-load-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [role (or (get user "employee_role") (get user "role"))
+            rows (db-query ERP2-DB "SELECT COALESCE(e.name,'미배정') AS assignee_name,COUNT(w.id) AS work_count,ROUND(SUM(w.qty-w.good_qty-w.defect_qty),3) AS remaining_qty,MIN(w.due_date) AS next_due FROM erp2_work_orders w LEFT JOIN erp2_employees e ON e.id=w.assignee_id WHERE w.docstatus='confirmed' AND w.status NOT IN ('done','closed') GROUP BY w.assignee_id ORDER BY remaining_qty DESC" [])
+            content (if (or (= role "owner") (= role "admin") (= role "office"))
+              (h "section" {:class "e2-card"}
+                (str (h "h2" {:class "e2-section-title"} "담당자별 생산 부하")
+                  (h "p" {:class "e2-sub"} "확정된 진행 작업의 남은 생산 수량과 가장 빠른 납기를 표시합니다.")
+                  (if (= (length rows) 0) (h "div" {:class "e2-empty"} "진행 중인 작업지시가 없습니다.")
+                    (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+                      (str (h "thead" {} (h "tr" {} (str (h "th" {} "담당자") (h "th" {:style "text-align:right"} "작업 수") (h "th" {:style "text-align:right"} "잔여 생산량") (h "th" {} "가장 빠른 납기"))))
+                        (h "tbody" {} (erp2-load-rows rows))))))))
+              (erp2-alert "생산관리 권한이 없습니다." true))]
+        (erp2-shell "담당자별 생산 부하" "배정된 작업량과 잔여 수량을 기준으로 생산 부하를 확인합니다." "/erp2/load" user content req)))))

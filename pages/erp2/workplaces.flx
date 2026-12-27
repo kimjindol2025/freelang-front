@@ -1,0 +1,50 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-workplace-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (h "td" {:colspan "2"} (h "form" {:method "POST" :action "/erp2/workplaces" :class "e2-form"} (str
+      (h! "input" {:type "hidden" :name "action" :value "update"})
+      (h! "input" {:type "hidden" :name "workplace_id" :value (get (first rows) "id")})
+      (h! "input" {:aria-label "작업장 이름" :name "name" :required true :value (get (first rows) "name")})
+      (h! "input" {:aria-label "위도" :type "number" :step "any" :name "lat" :required true :value (get (first rows) "lat")})
+      (h! "input" {:aria-label "경도" :type "number" :step "any" :name "lng" :required true :value (get (first rows) "lng")})
+      (h! "input" {:aria-label "허용 반경 미터" :type "number" :name "radius_m" :min "1" :max "50000" :required true :value (get (first rows) "radius_m")})
+      (h! "input" {:aria-label "WiFi SSID" :name "wifi_ssid" :value (get (first rows) "wifi_ssid")})
+      (h "select" {:aria-label "사용 여부" :name "active"} (str (h "option" {:value "1" :selected (= (get (first rows) "active") 1)} "사용") (h "option" {:value "0" :selected (= (get (first rows) "active") 0)} "중지")))
+      (h "button" {:class "e2-btn secondary" :type "submit"} "수정")))))
+      (erp2-workplace-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (if (not (erp2-is-admin user)) (server-status 403 "관리자 권한이 필요합니다.")
+        (let [rows (db-query ERP2-DB "SELECT * FROM erp2_workplaces ORDER BY active DESC,name" [])
+              content (str
+                (if (= (server-req-query req "saved") "1") (erp2-alert "작업장을 저장했습니다." false) "")
+                (if (= (server-req-query req "error") "1") (erp2-alert "작업장 이름·좌표·반경을 확인하세요." true) "")
+                (h "section" {:class "e2-card"} (str
+                  (h "h2" {:class "e2-section-title"} (str "출퇴근 작업장 " (length rows) "곳"))
+                  (if (= (length rows) 0) (h "div" {:class "e2-empty"} "등록된 작업장이 없습니다.")
+                    (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+                      (h "thead" {} (h "tr" {} (str (h "th" {} "작업장 설정") (h "th" {} "저장"))))
+                      (h "tbody" {} (erp2-workplace-rows rows)))))))
+                (h "section" {:class "e2-card"} (str
+                  (h "h2" {:class "e2-section-title"} "작업장 등록")
+                  (h "p" {:class "e2-sub"} "활성 작업장은 좌표와 반경이 있어야 출퇴근을 허용합니다. WiFi SSID는 참고값입니다.")
+                  (h "form" {:method "POST" :action "/erp2/workplaces" :class "e2-form"} (str
+                    (h! "input" {:type "hidden" :name "action" :value "create"})
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "workplace-name"} "작업장 이름 *") (h! "input" {:id "workplace-name" :name "name" :required true})))
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "workplace-lat"} "위도 *") (h! "input" {:id "workplace-lat" :name "lat" :type "number" :step "any" :min "-90" :max "90" :required true})))
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "workplace-lng"} "경도 *") (h! "input" {:id "workplace-lng" :name "lng" :type "number" :step "any" :min "-180" :max "180" :required true})))
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "workplace-radius"} "허용 반경(미터) *") (h! "input" {:id "workplace-radius" :name "radius_m" :type "number" :min "1" :max "50000" :value "200" :required true})))
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "workplace-wifi"} "WiFi SSID (선택)") (h! "input" {:id "workplace-wifi" :name "wifi_ssid"})))
+                    (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "작업장 저장"))))))))]
+          (erp2-shell "출퇴근 작업장" "GPS 출퇴근을 허용할 작업장 좌표와 반경을 관리합니다." "/erp2/workplaces" user content req))))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (if (not (erp2-is-admin user)) (server-status 403 "관리자 권한이 필요합니다.")
+        (let [body (get req "body")
+              result (if (= (erp2-text (get body "action")) "update") (erp2-update-workplace body) (erp2-add-workplace body))]
+          (if result (server-redirect "/erp2/workplaces?saved=1") (server-redirect "/erp2/workplaces?error=1")))))))

@@ -1,0 +1,67 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-warehouse-kind [kind]
+  (cond (= kind "warehouse") "창고" (= kind "factory") "공장" (= kind "outsource") "외주" true "불량"))
+
+(defn erp2-warehouse-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (h "span" {:class "e2-pill"} (get (first rows) "code")))
+      (h "td" {} (h "strong" {} (get (first rows) "name")))
+      (h "td" {} (erp2-warehouse-kind (get (first rows) "kind")))
+      (h "td" {} (or (get (first rows) "partner_name") "—"))
+      (h "td" {} (if (= (get (first rows) "active") 1) "사용" "중지"))
+      (h "td" {} (h "a" {:href (str "/erp2/warehouses?edit=" (get (first rows) "id")) :data-spa "1"} "수정"))))
+      (erp2-warehouse-rows (rest rows)))))
+
+(defn erp2-warehouse-table [rows]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} (str "창고·작업장 " (length rows) "곳"))
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "등록된 창고가 없습니다.")
+        (h "div" {:class "e2-table-wrap"}
+          (h "table" {:class "e2-table"}
+            (str (h "thead" {} (h "tr" {} (str (h "th" {} "코드") (h "th" {} "이름") (h "th" {} "구분") (h "th" {} "거래처") (h "th" {} "상태") (h "th" {} "작업"))))
+              (h "tbody" {} (erp2-warehouse-rows rows)))))))))
+
+(defn erp2-warehouse-partner-options [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (get (first rows) "id") selected)} (get (first rows) "name"))
+      (erp2-warehouse-partner-options (rest rows) selected))))
+
+(defn erp2-warehouse-kind-options [record]
+  (str (h "option" {:value "warehouse" :selected (or (= record nil) (= (get record "kind") "warehouse"))} "일반 창고")
+    (h "option" {:value "factory" :selected (and record (= (get record "kind") "factory"))} "생산 공장")
+    (h "option" {:value "outsource" :selected (and record (= (get record "kind") "outsource"))} "외주 창고")
+    (h "option" {:value "defect" :selected (and record (= (get record "kind") "defect"))} "불량 창고")))
+
+(defn erp2-warehouse-form [suppliers record]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} (if record "창고·작업장 수정" "창고·작업장 등록"))
+      (h "form" {:method "POST" :action "/erp2/warehouses" :class "e2-form"}
+        (str (h! "input" {:type "hidden" :name "warehouse_id" :value (if record (get record "id") "")})
+          (h "div" {:class "e2-field"} (str (h "label" {:for "wh-code"} "코드 *") (h! "input" {:id "wh-code" :name "code" :maxlength "5" :required true :placeholder "WH01" :value (if record (get record "code") "")})))
+          (h "div" {:class "e2-field"} (str (h "label" {:for "wh-name"} "이름 *") (h! "input" {:id "wh-name" :name "name" :required true :value (if record (get record "name") "")})))
+          (h "div" {:class "e2-field"} (str (h "label" {:for "wh-kind"} "구분 *") (h "select" {:id "wh-kind" :name "kind"} (erp2-warehouse-kind-options record))))
+          (h "div" {:class "e2-field"} (str (h "label" {:for "wh-partner"} "외주 거래처 (외주 창고만)") (h "select" {:id "wh-partner" :name "partner_id"} (str (h "option" {:value ""} "거래처 선택") (erp2-warehouse-partner-options suppliers (if record (get record "partner_id") nil))))))
+          (if record (h "div" {:class "e2-field"} (str (h "label" {:for "wh-active"} "사용 상태") (h "select" {:id "wh-active" :name "active"} (str (h "option" {:value "1" :selected (= (get record "active") 1)} "사용") (h "option" {:value "0" :selected (= (get record "active") 0)} "중지"))))) "")
+          (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} (if record "수정 저장" "창고 저장"))))))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [rows (db-query ERP2-DB "SELECT w.id,w.code,w.name,w.kind,w.partner_id,w.active,p.name AS partner_name FROM erp2_warehouses w LEFT JOIN erp2_partners p ON p.id=w.partner_id ORDER BY w.code" [])
+            edit-id (str-to-num (or (server-req-query req "edit") "0"))
+            record (if (> edit-id 0) (first (db-query ERP2-DB "SELECT * FROM erp2_warehouses WHERE id=?" [edit-id])) nil)
+            suppliers (db-query ERP2-DB "SELECT id,name FROM erp2_partners WHERE kind IN ('supplier','both') AND (active=1 OR id=(SELECT partner_id FROM erp2_warehouses WHERE id=?)) ORDER BY name COLLATE NOCASE" [edit-id])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "창고를 등록했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "코드와 이름을 확인하세요. 코드는 최대 5자이며 중복일 수 없습니다." true) "")
+              (h "div" {:class "e2-rec"} (str (erp2-warehouse-table rows) (erp2-warehouse-form suppliers record))))]
+        (erp2-shell "창고·작업장" "자재·제품 창고와 생산 공장을 관리합니다." "/erp2/warehouses" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (if (erp2-add-warehouse (get req "body"))
+        (server-redirect "/erp2/warehouses?saved=1")
+        (server-redirect "/erp2/warehouses?error=1")))))

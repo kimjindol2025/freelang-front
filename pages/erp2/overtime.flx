@@ -1,0 +1,62 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-overtime-label [value]
+  (cond (= value "overtime") "연장근로" (= value "night") "야간" (= value "holiday") "휴일" (= value "trip") "출장"
+    (= value "requested") "승인요청" (= value "approved") "승인" (= value "rejected") "반려" (= value "cancelled") "취소" true value))
+
+(defn erp2-overtime-rows [rows admin?]
+  (if (= (length rows) 0) ""
+    (let [row (first rows)]
+      (str (h "tr" {} (str
+        (if admin? (h "td" {} (str (get row "employee_name") " · " (get row "emp_code"))) "")
+        (h "td" {} (get row "work_date"))
+        (h "td" {} (erp2-overtime-label (get row "kind")))
+        (h "td" {} (str (get row "hours") "시간"))
+        (h "td" {} (get row "status"))
+        (h "td" {} (get row "reason"))
+        (h "td" {} (if (and admin? (= (get row "status") "requested"))
+          (str (h "form" {:method "POST" :action "/erp2/overtime" :class "e2-form"} (str
+            (h! "input" {:type "hidden" :name "overtime_id" :value (get row "id")})
+            (h! "input" {:type "hidden" :name "approve" :value "true"})
+            (h "button" {:class "e2-btn" :type "submit"} "승인")))
+            (h "form" {:method "POST" :action "/erp2/overtime" :class "e2-form"} (str
+              (h! "input" {:type "hidden" :name "overtime_id" :value (get row "id")})
+              (h! "input" {:type "hidden" :name "approve" :value "false"})
+              (h "button" {:class "e2-btn secondary" :type "submit"} "반려"))) "—"))))
+        (erp2-overtime-rows (rest rows) admin?))))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [admin? (erp2-is-admin user)
+            rows (if admin?
+              (db-query ERP2-DB "SELECT o.*,e.name AS employee_name,e.emp_code FROM erp2_overtime_requests o JOIN erp2_employees e ON e.id=o.employee_id ORDER BY o.work_date DESC,o.created_at DESC LIMIT 500" [])
+              (db-query ERP2-DB "SELECT o.*,e.name AS employee_name,e.emp_code FROM erp2_overtime_requests o JOIN erp2_employees e ON e.id=o.employee_id WHERE o.employee_id=? ORDER BY o.work_date DESC,o.created_at DESC LIMIT 500" [(get user "employee_id")]))
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "연장근로 정보를 저장했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "연장근로를 저장하지 못했습니다. 입력값과 직원 연결을 확인하세요." true) "")
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} "연장근로 신청")
+                (h "form" {:method "POST" :action "/erp2/overtime" :class "e2-form"} (str
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "ot-date"} "근무일") (h! "input" {:id "ot-date" :type "date" :name "work_date" :required true})))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "ot-kind"} "종류") (h "select" {:id "ot-kind" :name "kind"} (str (h "option" {:value "overtime"} "연장근로") (h "option" {:value "night"} "야간") (h "option" {:value "holiday"} "휴일") (h "option" {:value "trip"} "출장")))))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "ot-hours"} "시간 (0.1 단위)") (h! "input" {:id "ot-hours" :type "number" :name "hours" :min "0.1" :max "999.9" :step "0.1" :required true})))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "ot-reason"} "사유") (h! "input" {:id "ot-reason" :name "reason" :maxlength "1000"})))
+                  (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "신청")))))
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} (str (if admin? "연장근로 결재" "내 연장근로") " · " (length rows) "건"))
+                (if (= (length rows) 0) (h "div" {:class "e2-empty"} "연장근로 신청 내역이 없습니다.")
+                  (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+                    (h "thead" {} (h "tr" {} (str (if admin? (h "th" {} "직원") "") (h "th" {} "근무일") (h "th" {} "종류") (h "th" {} "시간") (h "th" {} "상태") (h "th" {} "사유") (h "th" {} "처리"))))
+                    (h "tbody" {} (erp2-overtime-rows rows admin?)))))))))) ]
+        (erp2-shell "연장근로" "연장·야간·휴일근로를 신청하고 결재합니다." "/erp2/overtime" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            role (or (get user "employee_role") (get user "role"))
+            result (if (or (not (= (get body "approve") nil)) (not (= (get body "overtime_id") nil)))
+              (erp2-decide-overtime (get user "id") role body)
+              (erp2-create-overtime (get user "id") body))]
+        (if (= result "ok") (server-redirect "/erp2/overtime?saved=1") (server-redirect "/erp2/overtime?error=1"))))))

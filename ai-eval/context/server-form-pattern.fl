@@ -1,0 +1,17 @@
+; AI context example: server form with one valid render and POST handler.
+
+(defn render [req]
+  (layout-html "초대 신청"
+    (h "form" {:method "post" :action "/invite"}
+      (str
+        (h "input" {:name "team" :placeholder "팀 이름"})
+        (h "input" {:name "contact" :placeholder "담당자"})
+        (h "button" {:type "submit"} "신청")))
+    req))
+
+(defn render_post [req]
+  (let [result (form-validate req ["team" "contact"])
+        valid  (get result "valid")]
+    (if valid
+      (layout-html "신청 완료" (h "p" {} "접수 성공") req)
+      (layout-html "입력 오류" (h "p" {} "필수 항목을 입력해 주세요") req))))

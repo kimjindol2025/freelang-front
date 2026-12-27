@@ -1,0 +1,241 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-partner-option [rec]
+  (h "option" {:value (get rec "id")}
+    (str (get rec "name") " · " (erp2-partner-kind-label (get rec "kind")))))
+
+(defn erp2-item-option [rec]
+  (h "option" {:value (get rec "id")}
+    (str (get rec "code") " · " (get rec "name") " · " (number_format (get rec "price")) "원 · 재고 " (get rec "stock"))))
+
+(defn erp2-partner-options-html [rows]
+  (if (= (length rows) 0) "" (str (erp2-partner-option (first rows)) (erp2-partner-options-html (rest rows)))))
+
+(defn erp2-item-options-html [rows]
+  (if (= (length rows) 0) "" (str (erp2-item-option (first rows)) (erp2-item-options-html (rest rows)))))
+
+(defn erp2-order-warehouse-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name"))) (erp2-order-warehouse-options (rest rows)))))
+
+(defn erp2-order-options-selected [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= selected (get (first rows) "id"))} (str (get (first rows) "name") " · " (erp2-partner-kind-label (get (first rows) "kind")))) (erp2-order-options-selected (rest rows) selected))))
+
+(defn erp2-order-warehouse-options-selected [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= selected (get (first rows) "id"))} (str (get (first rows) "code") " · " (get (first rows) "name"))) (erp2-order-warehouse-options-selected (rest rows) selected))))
+
+(defn erp2-order-lifecycle-actions [rec can-cancel]
+  (str
+    (h "form" {:method "POST" :action "/erp2/orders" :style "display:inline-block;margin-right:6px"}
+      (str (h! "input" {:type "hidden" :name "action" :value "copy"})
+           (h! "input" {:type "hidden" :name "order_id" :value (get rec "id")})
+           (h "button" {:class "e2-btn secondary" :type "submit"} "복사")))
+    (if (and can-cancel (= (get rec "docstatus") "confirmed") (not (= (get rec "sales_status") "closed")))
+      (h "details" {:style "display:inline-block"}
+        (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "취소")
+             (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form" :style "min-width:260px;padding:10px"}
+               (str (h! "input" {:type "hidden" :name "action" :value "cancel"})
+                    (h! "input" {:type "hidden" :name "order_id" :value (get rec "id")})
+                    (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "취소 사유 *") (h "textarea" {:name "reason" :rows "2" :maxlength "1000" :required true} "")))
+                    (h "button" {:class "e2-btn" :type "submit"} "취소 확정"))))))
+      ""))
+
+(defn erp2-order-status-label [status]
+  (cond (= status "ordered") "수주" (= status "in_production") "생산중" (= status "ready") "출하준비" (= status "partial_shipped") "일부출하" (= status "shipped") "출하완료" (= status "closed") "종결" true status))
+
+(defn erp2-order-close-action [rec can-close]
+  (if (and can-close (= (get rec "docstatus") "confirmed") (not (= (get rec "sales_status") "closed")))
+    (h "details" {:style "display:inline-block"}
+      (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "종결")
+        (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form" :style "min-width:260px;padding:10px"}
+          (str (h! "input" {:type "hidden" :name "action" :value "close"})
+            (h! "input" {:type "hidden" :name "order_id" :value (get rec "id")})
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "종결 사유 *") (h "textarea" {:name "reason" :rows "2" :maxlength "1000" :required true} "")))
+            (h "button" {:class "e2-btn" :type "submit"} "종결 확정")))))
+    ""))
+
+(defn erp2-order-list-rows-html [rows can-cancel]
+  (if (= (length rows) 0) "" (str (erp2-order-list-rec (first rows) can-cancel) (erp2-order-list-rows-html (rest rows) can-cancel))))
+
+(defn erp2-order-list-rec [rec can-cancel]
+  (h "tr" {}
+    (str
+      (h "td" {} (h "strong" {} (get rec "doc_no")))
+      (h "td" {} (get rec "doc_date"))
+      (h "td" {} (get rec "partner_name"))
+      (h "td" {} (get rec "item_names"))
+      (h "td" {:style "text-align:right"} (number_format (get rec "produced_qty")))
+      (h "td" {:class (if (= (get rec "due_soon") 1) "e2-warn" "")} (get rec "due_date"))
+      (h "td" {} (erp2-order-status-label (get rec "sales_status")))
+      (h "td" {:style "text-align:right"} (str (number_format (get rec "total_amount")) "원"))
+      (h "td" {} (cond (= (get rec "docstatus") "confirmed") "확정" (= (get rec "docstatus") "cancelled") "취소" true "작성중"))
+      (h "td" {} (str (if (= (get rec "docstatus") "draft")
+        (h "form" {:method "POST" :action "/erp2/orders"}
+          (str (h! "input" {:type "hidden" :name "action" :value "confirm"}) (h! "input" {:type "hidden" :name "order_id" :value (get rec "id")}) (h "button" {:class "e2-btn" :type "submit"} "수주 확정")))
+        (if (= (get rec "docstatus") "cancelled") "취소됨" ""))
+        (h "a" {:href (str "/erp2/print?type=order&id=" (get rec "id")) :target "_blank" :rel "noopener"} "주문서 출력")
+        " " (erp2-order-close-action rec can-cancel) " " (erp2-order-lifecycle-actions rec can-cancel))))))
+
+(defn erp2-order-table [rows can-close status docstatus query page total]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "수주 목록")
+      (h "form" {:method "GET" :action "/erp2/orders" :class "e2-toolbar"}
+        (str (h "select" {:name "status" :aria-label "진행 상태"}
+          (str (h "option" {:value "" :selected (= status "")} "전체 진행 상태")
+            (h "option" {:value "ordered" :selected (= status "ordered")} "수주")
+            (h "option" {:value "in_production" :selected (= status "in_production")} "생산중")
+            (h "option" {:value "ready" :selected (= status "ready")} "출하준비")
+            (h "option" {:value "partial_shipped" :selected (= status "partial_shipped")} "일부출하")
+            (h "option" {:value "shipped" :selected (= status "shipped")} "출하완료")
+            (h "option" {:value "closed" :selected (= status "closed")} "종결")))
+          (h "select" {:name "docstatus" :aria-label "문서 상태"}
+            (str (h "option" {:value "" :selected (= docstatus "")} "전체 문서 상태")
+              (h "option" {:value "draft" :selected (= docstatus "draft")} "작성중")
+              (h "option" {:value "confirmed" :selected (= docstatus "confirmed")} "확정")
+              (h "option" {:value "cancelled" :selected (= docstatus "cancelled")} "취소")))
+          (h! "input" {:type "search" :name "q" :value query :maxlength "100" :placeholder "문서번호·거래처 검색" :aria-label "문서번호·거래처 검색"})
+          (h "button" {:class "e2-btn" :type "submit"} "검색")))
+      (h "div" {:class "e2-toolbar" :style "justify-content:space-between"} (str
+        (h "span" {:class "e2-sub"} (str "총 " (number_format total) "건 · " page "페이지"))
+        (h "div" {:style "display:flex;gap:8px"} (str
+          (if (> page 1) (h "form" {:method "GET" :action "/erp2/orders"} (str (h! "input" {:type "hidden" :name "status" :value status}) (h! "input" {:type "hidden" :name "docstatus" :value docstatus}) (h! "input" {:type "hidden" :name "q" :value query}) (h! "input" {:type "hidden" :name "page" :value (- page 1)}) (h "button" {:class "e2-btn secondary" :type "submit"} "이전")) "")
+          (if (< (* page 50) total) (h "form" {:method "GET" :action "/erp2/orders"} (str (h! "input" {:type "hidden" :name "status" :value status}) (h! "input" {:type "hidden" :name "docstatus" :value docstatus}) (h! "input" {:type "hidden" :name "q" :value query}) (h! "input" {:type "hidden" :name "page" :value (+ page 1)}) (h "button" {:class "e2-btn secondary" :type "submit"} "다음")) "")))))
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "수주 문서가 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "문서번호") (h "th" {} "수주일") (h "th" {} "고객사") (h "th" {} "품목") (h "th" {:style "text-align:right"} "생산수량") (h "th" {} "납기") (h "th" {} "진행상태") (h "th" {:style "text-align:right"} "합계") (h "th" {} "문서상태") (h "th" {} "처리")))) (h "tbody" {} (erp2-order-list-rows-html rows can-close)))))))))))
+
+(defn erp2-draft-order-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "doc_no") " · " (get (first rows) "partner_name"))) (erp2-draft-order-options (rest rows)))))
+
+(defn erp2-order-line-form [drafts items]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "작성중 수주에 품목 추가")
+      (if (or (= (length drafts) 0) (= (length items) 0))
+        (h "p" {:class "e2-sub"} "작성중 수주와 품목이 있어야 추가할 수 있습니다.")
+        (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "line"})
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "line-order"} "수주 *") (h "select" {:id "line-order" :name "order_id" :required true} (erp2-draft-order-options drafts))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "line-item"} "품목 *") (h "select" {:id "line-item" :name "item_id" :required true} (erp2-item-options-html items))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "line-qty"} "수량 *") (h! "input" {:id "line-qty" :name "qty" :type "number" :min "0.001" :step "0.001" :value "1" :required true})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "품목 추가"))))))))
+
+(defn erp2-order-draft-line-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "item_name"))
+      (h "td" {} (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form"}
+        (str (h! "input" {:type "hidden" :name "action" :value "update_line"})
+          (h! "input" {:type "hidden" :name "line_id" :value (get (first rows) "id")})
+          (h! "input" {:name "qty" :type "number" :min "0.001" :step "0.001" :value (get (first rows) "qty") :required true :style "width:100px"})
+          (h! "input" {:name "unit_price" :type "number" :min "0" :step "1" :value (get (first rows) "unit_price") :required true :style "width:120px"})
+          (h "button" {:class "e2-btn secondary" :type "submit"} "저장"))))
+      (h "td" {} (h "form" {:method "POST" :action "/erp2/orders"}
+        (str (h! "input" {:type "hidden" :name "action" :value "delete_line"})
+          (h! "input" {:type "hidden" :name "line_id" :value (get (first rows) "id")})
+          (h "button" {:class "e2-btn secondary" :type "submit" :onclick "return confirm('이 품목 줄을 삭제할까요?')"} "줄 삭제")))))
+      (erp2-order-draft-line-rows (rest rows))))))
+
+(defn erp2-order-draft-lines [rows]
+  (h "div" {:class "e2-table-wrap"}
+    (h "table" {:class "e2-table"}
+      (str (h "thead" {} (h "tr" {} (str (h "th" {} "품목") (h "th" {} "수량 · 단가") (h "th" {} "처리"))))
+        (h "tbody" {} (erp2-order-draft-line-rows rows))))))
+
+(defn erp2-order-drafts [orders partners warehouses]
+  (if (= (length orders) 0) ""
+    (str (h "section" {:class "e2-card"} (str
+      (h "h2" {:class "e2-section-title"} "수주 초안 수정")
+      (h "p" {:class "e2-sub"} (str (get (first orders) "doc_no") " · " (get (first orders) "partner_name")))
+      (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form"}
+        (str (h! "input" {:type "hidden" :name "action" :value "update_draft"})
+          (h! "input" {:type "hidden" :name "order_id" :value (get (first orders) "id")})
+          (h "div" {:class "e2-field"} (str (h "label" {} "고객사") (h "select" {:name "partner_id" :required true} (erp2-order-options-selected partners (get (first orders) "partner_id")))))
+          (h "div" {:class "e2-field"} (str (h "label" {} "수주일") (h! "input" {:name "doc_date" :type "date" :value (get (first orders) "doc_date") :required true})))
+          (h "div" {:class "e2-field"} (str (h "label" {} "납기") (h! "input" {:name "due_date" :type "date" :value (get (first orders) "due_date")})))
+          (h "div" {:class "e2-field"} (str (h "label" {} "출하 창고") (h "select" {:name "warehouse_id" :required true} (erp2-order-warehouse-options-selected warehouses (get (first orders) "warehouse_id")))))
+          (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "비고") (h! "input" {:name "memo" :value (get (first orders) "memo")})))
+          (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn secondary" :type "submit"} "수주 정보 저장")))
+      (erp2-order-draft-lines (db-query ERP2-DB "SELECT id,item_name,qty,unit_price FROM erp2_order_lines WHERE order_id=? ORDER BY id" [(get (first orders) "id")]))
+      (h "div" {:style "display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"} (str
+        (h "form" {:method "POST" :action "/erp2/orders"} (str (h! "input" {:type "hidden" :name "action" :value "delete_draft"}) (h! "input" {:type "hidden" :name "order_id" :value (get (first orders) "id")}) (h "button" {:class "e2-btn secondary" :type "submit" :onclick "return confirm('작성중 수주를 삭제할까요?')"} "수주 초안 삭제"))))))
+      (erp2-order-drafts (rest orders) partners warehouses))))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true)
+      user
+      (let [partners (db-query ERP2-DB "SELECT id,name,kind FROM erp2_partners WHERE kind IN ('customer','both') AND active=1 ORDER BY name COLLATE NOCASE" [])
+            items (db-query ERP2-DB "SELECT id,code,name,unit,price,stock FROM erp2_items ORDER BY code COLLATE NOCASE" [])
+            warehouses (db-query ERP2-DB "SELECT id,code,name FROM erp2_warehouses WHERE kind='warehouse' AND active=1 ORDER BY CASE WHEN code='MAIN' THEN 0 ELSE 1 END,id" [])
+            order-sales-status (if (or (= (server-req-query req "status") "ordered") (= (server-req-query req "status") "in_production") (= (server-req-query req "status") "ready") (= (server-req-query req "status") "partial_shipped") (= (server-req-query req "status") "shipped") (= (server-req-query req "status") "closed")) (server-req-query req "status") "")
+            order-doc-status (if (or (= (server-req-query req "docstatus") "draft") (= (server-req-query req "docstatus") "confirmed") (= (server-req-query req "docstatus") "cancelled")) (server-req-query req "docstatus") "")
+            order-query (str-slice (str-trim (or (server-req-query req "q") "")) 0 100)
+            requested-page (str-to-num (or (server-req-query req "page") "1"))
+            order-page (if (or (= requested-page nil) (< requested-page 1)) 1 (floor requested-page))
+            order-list (erp2-list-orders order-sales-status order-doc-status order-query order-page)
+            drafts (db-query ERP2-DB "SELECT o.id,o.doc_no,o.partner_id,o.doc_date,o.due_date,o.warehouse_id,o.memo,p.name AS partner_name FROM erp2_orders o JOIN erp2_partners p ON p.id=o.partner_id WHERE o.status='draft' ORDER BY o.id" [])
+            rows (get order-list "rows")
+            content
+              (str
+                (if (= (server-req-query req "saved") "1") (erp2-alert "수주 초안을 저장했습니다." false) "")
+                (if (= (server-req-query req "saved") "line") (erp2-alert "수주 품목을 추가했습니다." false) "")
+                (if (= (server-req-query req "saved") "confirmed") (erp2-alert "수주를 확정했습니다. 재고는 출하 확정 때 차감됩니다." false) "")
+                (if (= (server-req-query req "saved") "copied") (erp2-alert "수주를 초안으로 복사했습니다." false) "")
+                (if (= (server-req-query req "saved") "cancelled") (erp2-alert "수주를 취소하고 사유를 변경 이력에 기록했습니다." false) "")
+                (if (= (server-req-query req "saved") "closed") (erp2-alert "수주를 종결했습니다. 남은 수량은 더 이상 출하할 수 없습니다." false) "")
+                (if (= (server-req-query req "saved") "updated") (erp2-alert "수주 초안을 수정했습니다." false) "")
+                (if (= (server-req-query req "saved") "deleted") (erp2-alert "작성중 수주 초안을 삭제했습니다." false) "")
+                (if (= (server-req-query req "error") "stock") (erp2-alert "수주를 확인할 수 없습니다. 거래처, 품목과 수량을 확인하세요." true) "")
+                (if (= (server-req-query req "error") "invalid") (erp2-alert "고객사, 품목, 수량을 확인해 주세요." true) "")
+                (h "div" {:class "e2-rec"}
+                  (str
+                    (erp2-order-table rows (erp2-is-admin user) order-sales-status order-doc-status order-query (get order-list "page") (get order-list "total"))
+                    (h "section" {:class "e2-card"}
+                      (str
+                        (h "h2" {:class "e2-section-title"} "수주 초안 등록")
+                        (if (or (= (length partners) 0) (= (length items) 0) (= (length warehouses) 0))
+                          (str (h "p" {:class "e2-sub" :style "margin-bottom:16px"} "수주 전에 고객사와 품목을 등록해 주세요. 재고는 출하 시 확인합니다.")
+                            (h "nav" {:class "e2-nav" :style "display:flex"} (str (h "a" {:href "/erp2/partners" :data-spa "1"} "거래처 등록 →") (h "a" {:href "/erp2/items" :data-spa "1"} "품목 등록 →"))))
+                          (h "form" {:method "POST" :action "/erp2/orders" :class "e2-form"}
+                            (str
+                              (h! "input" {:type "hidden" :name "action" :value "create"})
+                              (h "div" {:class "e2-field e2-wide"}
+                                (str (h "label" {:for "partner-id"} "고객사 *") (h "select" {:id "partner-id" :name "partner_id" :required true} (erp2-partner-options-html partners))))
+                              (h "div" {:class "e2-field"}
+                                (str (h "label" {:for "order-date"} "수주일 *") (h! "input" {:id "order-date" :name "doc_date" :type "date" :required true :value (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS today" [])) "today")})))
+                              (h "div" {:class "e2-field"}
+                                (str (h "label" {:for "order-due"} "납기일") (h! "input" {:id "order-due" :name "due_date" :type "date"})))
+                              (h "div" {:class "e2-field e2-wide"}
+                                (str (h "label" {:for "order-warehouse"} "출하 창고 *") (h "select" {:id "order-warehouse" :name "warehouse_id" :required true} (erp2-order-warehouse-options warehouses))))
+                              (h "div" {:class "e2-field e2-wide"}
+                                (str (h "label" {:for "item-id"} "품목 *") (h "select" {:id "item-id" :name "item_id" :required true} (erp2-item-options-html items))))
+                              (h "div" {:class "e2-field"}
+                                (str (h "label" {:for "qty"} "수량 *") (h! "input" {:id "qty" :name "qty" :type "number" :min "0.001" :step "0.001" :value "1" :required true})))
+                              (h "div" {:class "e2-field"}
+                                (str (h "label" {:for "memo"} "비고") (h! "input" {:id "memo" :name "memo" :placeholder "납기, 전달사항"})))
+                              (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "수주 초안 저장"))))))))
+                    (erp2-order-line-form drafts items)
+                    (erp2-order-drafts drafts partners warehouses)))
+            ]
+        (erp2-shell "수주" "초안을 작성하고 품목을 추가한 뒤 확정합니다. 출하 확정 시 재고를 차감합니다." "/erp2/orders" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true)
+      user
+      (let [body (get req "body")
+            action (erp2-text (get body "action"))]
+        (cond
+          (= action "line") (if (= (erp2-add-order-line body) "ok") (server-redirect "/erp2/orders?saved=line") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "update_line") (if (= (erp2-update-order-line body) "ok") (server-redirect "/erp2/orders?saved=updated") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "delete_line") (if (= (erp2-delete-order-line body) "ok") (server-redirect "/erp2/orders?saved=updated") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "delete_draft") (if (= (erp2-delete-order-draft body) "ok") (server-redirect "/erp2/orders?saved=deleted") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "update_draft") (if (= (erp2-update-order-draft body) "ok") (server-redirect "/erp2/orders?saved=updated") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "confirm") (if (= (erp2-confirm-order body) "ok") (server-redirect "/erp2/orders?saved=confirmed") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "close") (if (and (erp2-is-admin user) (= (erp2-close-order user body) "ok")) (server-redirect "/erp2/orders?saved=closed") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "copy") (if (= (erp2-copy-document "order" (get body "order_id")) "ok") (server-redirect "/erp2/orders?saved=copied") (server-redirect "/erp2/orders?error=invalid"))
+          (= action "cancel") (if (and (erp2-is-admin user) (= (erp2-cancel-order user body) "ok")) (server-redirect "/erp2/orders?saved=cancelled") (server-redirect "/erp2/orders?error=invalid"))
+          true (if (= (erp2-create-order body) "ok") (server-redirect "/erp2/orders?saved=1") (server-redirect "/erp2/orders?error=invalid")))))))

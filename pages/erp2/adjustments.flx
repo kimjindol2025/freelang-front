@@ -1,0 +1,156 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-adjust-warehouse-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name")) (erp2-adjust-warehouse-options (rest rows))))))
+
+(defn erp2-adjust-warehouse-options-selected [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (get (first rows) "id") selected)} (str (get (first rows) "code") " · " (get (first rows) "name")) (erp2-adjust-warehouse-options-selected (rest rows) selected)))))
+
+(defn erp2-adjust-item-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name")) (erp2-adjust-item-options (rest rows))))))
+
+(defn erp2-adjust-doc-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "doc_no") " · " (get (first rows) "warehouse_name")) (erp2-adjust-doc-options (rest rows))))))
+
+(defn erp2-adjust-reason-options [selected]
+  (str (h "option" {:value "opening" :selected (= selected "opening")} "기초재고")
+    (h "option" {:value "count" :selected (= selected "count")} "실사")
+    (h "option" {:value "defect" :selected (= selected "defect")} "불량")
+    (h "option" {:value "self_use" :selected (= selected "self_use")} "자가사용")
+    (h "option" {:value "other" :selected (= selected "other")} "기타")))
+
+(defn erp2-adjust-edit-lines [rows total]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (str (get (first rows) "item_code") " · " (get (first rows) "item_name")))
+      (h "td" {} (h "form" {:method "POST" :action "/erp2/adjustments" :class "e2-form"}
+        (str (h! "input" {:type "hidden" :name "action" :value "update_line"})
+          (h! "input" {:type "hidden" :name "line_id" :value (get (first rows) "id")})
+          (h! "input" {:type "number" :name "counted_qty" :min "0" :step "0.001" :required true :value (get (first rows) "counted_qty") :style "width:120px"})
+          (h! "input" {:type "number" :name "unit_cost" :min "0" :step "1" :value (or (get (first rows) "unit_cost") "") :style "width:120px"})
+          (h "button" {:class "e2-btn secondary" :type "submit"} "저장"))))
+      (h "td" {} (if (> total 1) (h "form" {:method "POST" :action "/erp2/adjustments"}
+        (str (h! "input" {:type "hidden" :name "action" :value "delete_line"})
+          (h! "input" {:type "hidden" :name "line_id" :value (get (first rows) "id")})
+          (h "button" {:class "e2-btn secondary" :type "submit"} "삭제")) "마지막 품목")))
+      (erp2-adjust-edit-lines (rest rows) total))))))
+
+(defn erp2-adjust-edit [record warehouses lines]
+  (if (= record nil) ""
+    (h "section" {:class "e2-card"}
+      (str (h "h2" {:class "e2-section-title"} (str "재고조정 초안 수정 · " (get record "doc_no")))
+        (h "form" {:method "POST" :action "/erp2/adjustments" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "update"})
+            (h! "input" {:type "hidden" :name "adjustment_id" :value (get record "id")})
+            (h "div" {:class "e2-field"} (str (h "label" {} "일자 *") (h! "input" {:type "date" :name "doc_date" :required true :value (get record "doc_date")})))
+            (h "div" {:class "e2-field"} (str (h "label" {} "창고 *") (h "select" {:name "warehouse_id" :required true} (erp2-adjust-warehouse-options-selected warehouses (get record "warehouse_id")))))
+            (h "div" {:class "e2-field"} (str (h "label" {} "사유 *") (h "select" {:name "reason" :required true} (erp2-adjust-reason-options (get record "reason")))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "비고") (h! "input" {:name "memo" :maxlength "2000" :value (get record "memo")})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "문서 정보 저장")))
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "품목") (h "th" {} "실사 수량 · 단가") (h "th" {} "작업"))))
+            (h "tbody" {} (erp2-adjust-edit-lines lines (length lines)))))))))))
+
+(defn erp2-adjust-reason [reason]
+  (cond (= reason "opening") "기초재고" (= reason "count") "실사" (= reason "defect") "불량" (= reason "self_use") "자가사용" true "기타"))
+
+(defn erp2-adjust-status [status]
+  (cond (= status "confirmed") "확정" (= status "cancelled") "취소" true "작성중"))
+
+(defn erp2-adjust-action [row]
+  (cond
+    (= (get row "docstatus") "draft")
+      (str (h "form" {:method "POST" :action "/erp2/adjustments"} (str (h! "input" {:type "hidden" :name "action" :value "confirm"}) (h! "input" {:type "hidden" :name "adjustment_id" :value (get row "id")}) (h "button" {:class "e2-btn" :type "submit"} "확정")))
+        (h "form" {:method "POST" :action "/erp2/adjustments"} (str (h! "input" {:type "hidden" :name "action" :value "delete"}) (h! "input" {:type "hidden" :name "adjustment_id" :value (get row "id")}) (h "button" {:class "e2-btn secondary" :type "submit"} "삭제"))))
+    (= (get row "docstatus") "confirmed")
+      (h "form" {:method "POST" :action "/erp2/adjustments"} (str (h! "input" {:type "hidden" :name "action" :value "cancel"}) (h! "input" {:type "hidden" :name "adjustment_id" :value (get row "id")}) (h "button" {:class "e2-btn secondary" :type "submit"} "취소")))
+    true "완료"))
+
+(defn erp2-adjust-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str (h "td" {} (if (= (get (first rows) "docstatus") "draft") (h "a" {:href (str "/erp2/adjustments?edit=" (get (first rows) "id")) :data-spa "1"} (get (first rows) "doc_no")) (get (first rows) "doc_no"))) (h "td" {} (get (first rows) "doc_date")) (h "td" {} (get (first rows) "warehouse_name")) (h "td" {} (erp2-adjust-reason (get (first rows) "reason"))) (h "td" {:style "text-align:right"} (get (first rows) "line_count")) (h "td" {} (erp2-adjust-status (get (first rows) "docstatus"))) (h "td" {} (erp2-adjust-action (first rows)))))
+      (erp2-adjust-rows (rest rows)))))
+
+(defn erp2-adjust-line-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str (h "td" {} (get (first rows) "doc_no")) (h "td" {} (get (first rows) "item_code")) (h "td" {} (get (first rows) "item_name")) (h "td" {:style "text-align:right"} (number_format (get (first rows) "system_qty"))) (h "td" {:style "text-align:right"} (number_format (get (first rows) "counted_qty"))) (h "td" {:style "text-align:right"} (if (= (get (first rows) "diff_qty") nil) "—" (number_format (get (first rows) "diff_qty"))))))
+      (erp2-adjust-line-rows (rest rows)))))
+
+(defn erp2-adjust-create-form [warehouses items default-reason]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "재고조정 초안")
+      (if (or (= (length warehouses) 0) (= (length items) 0))
+        (h "p" {:class "e2-sub"} "활성 창고와 품목을 먼저 등록해 주세요.")
+        (h "form" {:method "POST" :action "/erp2/adjustments" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "create"})
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-date"} "일자 *") (h! "input" {:id "adj-date" :name "doc_date" :type "date" :required true :value (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS today" [])) "today")})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-wh"} "창고 *") (h "select" {:id "adj-wh" :name "warehouse_id" :required true} (erp2-adjust-warehouse-options warehouses))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-reason"} "사유 *") (h "select" {:id "adj-reason" :name "reason" :required true} (str (h "option" {:value "opening" :selected (= default-reason "opening")} "기초재고") (h "option" {:value "count" :selected (= default-reason "count")} "실사") (h "option" {:value "defect"} "불량") (h "option" {:value "self_use"} "자가사용") (h "option" {:value "other"} "기타")))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "adj-memo"} "비고") (h! "input" {:id "adj-memo" :name "memo" :maxlength "1000"})))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "adj-item"} "첫 품목 *") (h "select" {:id "adj-item" :name "item_id" :required true} (erp2-adjust-item-options items))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-count"} "실사·조정 후 수량 *") (h! "input" {:id "adj-count" :name "counted_qty" :type "number" :min "0" :step "0.001" :required true})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-cost"} "단가 (선택)") (h! "input" {:id "adj-cost" :name "unit_cost" :type "number" :min "0" :step "1"})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "초안 저장"))))))))
+
+(defn erp2-adjust-line-form [drafts items]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "초안에 품목 추가")
+      (if (or (= (length drafts) 0) (= (length items) 0))
+        (h "p" {:class "e2-sub"} "작성중 조정 문서가 있어야 품목을 추가할 수 있습니다.")
+        (h "form" {:method "POST" :action "/erp2/adjustments" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "line"})
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "adj-doc"} "문서 *") (h "select" {:id "adj-doc" :name "adjustment_id" :required true} (erp2-adjust-doc-options drafts))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "adj-line-item"} "품목 *") (h "select" {:id "adj-line-item" :name "item_id" :required true} (erp2-adjust-item-options items))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-line-count"} "실사·조정 후 수량 *") (h! "input" {:id "adj-line-count" :name "counted_qty" :type "number" :min "0" :step "0.001" :required true})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "adj-line-cost"} "단가 (선택)") (h! "input" {:id "adj-line-cost" :name "unit_cost" :type "number" :min "0" :step "1"})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "품목 추가"))))))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [edit-id (str-to-num (or (server-req-query req "edit") "0"))
+            record (if (> edit-id 0) (first (db-query ERP2-DB "SELECT * FROM erp2_stock_adjustments WHERE id=? AND docstatus='draft'" [edit-id])) nil)
+            edit-lines (if record (db-query ERP2-DB "SELECT l.id,l.counted_qty,l.unit_cost,i.code AS item_code,i.name AS item_name FROM erp2_stock_adjustment_lines l JOIN erp2_items i ON i.id=l.item_id WHERE l.adjustment_id=? ORDER BY l.id" [edit-id]) [])
+            warehouses (db-query ERP2-DB "SELECT id,code,name FROM erp2_warehouses WHERE active=1 OR id=(SELECT warehouse_id FROM erp2_stock_adjustments WHERE id=?) ORDER BY code" [edit-id])
+            items (db-query ERP2-DB "SELECT id,code,name FROM erp2_items WHERE active=1 AND track_stock=1 ORDER BY code" [])
+            drafts (db-query ERP2-DB "SELECT a.id,a.doc_no,w.name AS warehouse_name FROM erp2_stock_adjustments a JOIN erp2_warehouses w ON w.id=a.warehouse_id WHERE a.docstatus='draft' ORDER BY a.id DESC" [])
+            rows (db-query ERP2-DB "SELECT a.id,a.doc_no,a.doc_date,a.reason,a.docstatus,w.name AS warehouse_name,COUNT(l.id) AS line_count FROM erp2_stock_adjustments a JOIN erp2_warehouses w ON w.id=a.warehouse_id LEFT JOIN erp2_stock_adjustment_lines l ON l.adjustment_id=a.id GROUP BY a.id ORDER BY a.id DESC LIMIT 100" [])
+            lines (db-query ERP2-DB "SELECT a.doc_no,i.code AS item_code,i.name AS item_name,l.system_qty,l.counted_qty,l.diff_qty FROM erp2_stock_adjustment_lines l JOIN erp2_stock_adjustments a ON a.id=l.adjustment_id JOIN erp2_items i ON i.id=l.item_id ORDER BY l.id DESC LIMIT 200" [])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "재고조정 초안을 저장했습니다." false) "")
+              (if (= (server-req-query req "saved") "line") (erp2-alert "품목 줄을 추가했습니다." false) "")
+              (if (= (server-req-query req "saved") "count") (erp2-alert "실사 초안을 저장했습니다. 수량 차이를 확인하고 확정하세요." false) "")
+              (if (= (server-req-query req "saved") "confirmed") (erp2-alert "실사 차이를 재고에 반영했습니다." false) "")
+              (if (= (server-req-query req "saved") "cancelled") (erp2-alert "재고조정 문서를 취소하고 가능한 수량을 복원했습니다." false) "")
+              (if (= (server-req-query req "saved") "deleted") (erp2-alert "작성중 재고조정 문서를 삭제했습니다." false) "")
+              (if (= (server-req-query req "saved") "updated") (erp2-alert "재고조정 초안을 수정했습니다." false) "")
+              (if (= (server-req-query req "saved") "line_updated") (erp2-alert "재고조정 품목을 수정했습니다." false) "")
+              (if (= (server-req-query req "saved") "line_deleted") (erp2-alert "재고조정 품목을 삭제했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "창고·품목·수량 또는 문서 상태를 확인하세요. 재고보다 큰 취소는 거절됩니다." true) "")
+              (h "div" {:class "e2-rec"} (str
+                (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "재고조정 문서") (if (= (length rows) 0) (h "div" {:class "e2-empty"} "문서가 없습니다.") (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str (h "thead" {} (h "tr" {} (str (h "th" {} "번호") (h "th" {} "일자") (h "th" {} "창고") (h "th" {} "사유") (h "th" {} "품목") (h "th" {} "상태") (h "th" {} "처리")))) (h "tbody" {} (erp2-adjust-rows rows)))))))
+                (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "조정 품목") (if (= (length lines) 0) (h "div" {:class "e2-empty"} "품목 줄이 없습니다.") (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str (h "thead" {} (h "tr" {} (str (h "th" {} "문서") (h "th" {} "코드") (h "th" {} "품목") (h "th" {} "확정 전 장부") (h "th" {} "실사수량") (h "th" {} "차이")))) (h "tbody" {} (erp2-adjust-line-rows lines)))))))
+                (erp2-adjust-edit record warehouses edit-lines)
+                (erp2-adjust-create-form warehouses items (or (server-req-query req "reason") "count"))
+                (erp2-adjust-line-form drafts items))))))]
+        (erp2-shell "재고조정·실사" "창고별 실사 수량을 초안에 모으고 확정 순간의 장부 차이만 반영합니다." "/erp2/adjustments" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            action (erp2-text (get body "action"))]
+        (cond
+          (= action "create") (if (= (erp2-create-stock-adjustment body) "ok") (server-redirect "/erp2/adjustments?saved=1") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "line") (if (= (erp2-add-stock-adjustment-line body) "ok") (server-redirect "/erp2/adjustments?saved=line") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "update") (if (= (erp2-update-stock-adjustment body) "ok") (server-redirect "/erp2/adjustments?saved=updated") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "update_line") (if (= (erp2-update-stock-adjustment-line body) "ok") (server-redirect "/erp2/adjustments?saved=line_updated") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "delete_line") (if (= (erp2-delete-stock-adjustment-line body) "ok") (server-redirect "/erp2/adjustments?saved=line_deleted") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "delete") (if (= (erp2-delete-stock-adjustment body) "ok") (server-redirect "/erp2/adjustments?saved=deleted") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "confirm") (if (= (erp2-confirm-stock-adjustment body) "ok") (server-redirect "/erp2/adjustments?saved=confirmed") (server-redirect "/erp2/adjustments?error=1"))
+          (= action "cancel") (if (= (erp2-cancel-stock-adjustment body) "ok") (server-redirect "/erp2/adjustments?saved=cancelled") (server-redirect "/erp2/adjustments?error=1"))
+          true (server-redirect "/erp2/adjustments?error=1"))))))

@@ -1,0 +1,17 @@
+(load "../pages/erp2/_teams-export.fl")
+(load "../pages/erp2/_import-template.fl")
+
+(define ERP2-TEMPLATE-PARTNERS (erp2-import-template-csv-row (erp2-import-template-headers "partners")))
+(define ERP2-TEMPLATE-ITEMS (erp2-import-template-csv-row (erp2-import-template-headers "items")))
+(define ERP2-TEMPLATE-BOMS (erp2-import-template-csv-row (erp2-import-template-headers "boms")))
+(define ERP2-TEMPLATE-PARTNER-ROW (erp2-import-template-csv-row (erp2-import-template-sample "partners")))
+(define ERP2-TEMPLATE-ITEM-ROW (erp2-import-template-csv-row (erp2-import-template-sample "items")))
+(define ERP2-TEMPLATE-BOM-ROW (erp2-import-template-csv-row (erp2-import-template-sample "boms")))
+
+(if (not (str-includes ERP2-TEMPLATE-PARTNERS "\"사업자번호\"")) (throw "partner template header mismatch"))
+(if (not (str-includes ERP2-TEMPLATE-ITEMS "\"주구매처코드\"")) (throw "item template header mismatch"))
+(if (not (str-includes ERP2-TEMPLATE-BOMS "\"손실률\"")) (throw "BOM template header mismatch"))
+(if (not (str-includes ERP2-TEMPLATE-PARTNER-ROW "\"V05P01\",\"엑셀거래처\"")) (throw "partner sample differs from source ERP template"))
+(if (not (str-includes ERP2-TEMPLATE-ITEM-ROW "\"V05I01\",\"엑셀품목\"")) (throw "item sample differs from source ERP template"))
+(if (not (str-includes ERP2-TEMPLATE-BOM-ROW "\"FG-BRK-01\",\"1\"")) (throw "BOM sample differs from source ERP template"))
+(println "ERP2 import templates passed (source ERP headers and sample rows)")

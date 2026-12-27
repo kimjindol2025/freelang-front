@@ -1,0 +1,26 @@
+; Complete API pattern for the People task.
+(load "pages/people/_db.flx")
+(people-init)
+
+(defn people-payload []
+  {"items" (people-all)})
+
+(defn render [req]
+  (server-json (people-payload)))
+
+(defn render_post [req]
+  (let [body   (get req "body")
+        action (or (get body "action") "")]
+    (cond
+      (= action "add")
+        (let [name       (or (get body "name") "")
+              tag        (or (get body "tag") "")
+              context    (or (get body "context") "")
+              next-touch (or (get body "next_touch") "")]
+          (if (= (str-trim name) "")
+            (server-json {"ok" false "error" "이름이 필요합니다"} 400)
+            (do
+              (people-add (str-trim name) (str-trim tag) context (str-trim next-touch))
+              (server-json (people-payload)))))
+      true
+        (server-json {"ok" false "error" "지원하지 않는 작업입니다"} 400))))

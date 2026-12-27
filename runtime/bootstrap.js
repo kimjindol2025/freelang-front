@@ -26484,12 +26484,10 @@ function nodeHttpRequest(url2, method = "GET", headers, body, timeoutMs = 1e4) {
         headersObj[String(k)] = String(v);
       }
     }
-    const encodedUrl = JSON.stringify(url2);
-    const encodedMethod = JSON.stringify(method.toUpperCase());
-    const encodedHeaders = JSON.stringify(headersObj);
-    const encodedBody = body ? JSON.stringify(body) : "null";
-    const script = `const {URL}=require('url');const u=new URL(${encodedUrl});const mod=u.protocol==='https:'?require('https'):require('http');const method=${encodedMethod};const hdrs=${encodedHeaders};const bodyStr=${encodedBody};const opts={hostname:u.hostname,port:u.port||undefined,path:u.pathname+(u.search||''),method,headers:hdrs};if(bodyStr!=null)opts.headers['Content-Length']=Buffer.byteLength(bodyStr,'utf-8');const chunks=[];const req=mod.request(opts,res=>{res.on('data',d=>chunks.push(d));res.on('end',()=>{process.stdout.write(JSON.stringify({s:res.statusCode,b:Buffer.concat(chunks).toString('utf-8')}))})});let done=false;const fail=(msg)=>{if(done)return;done=true;process.stdout.write(JSON.stringify({s:0,b:'',e:msg}))};req.on('error',e=>fail(e.message));req.on('socket',s=>{s.setTimeout(${timeoutMs},()=>{req.destroy();fail('timeout')})});req.setTimeout(${timeoutMs},()=>{req.destroy();fail('timeout')});if(bodyStr!=null)req.write(bodyStr,'utf-8');req.end();`;
-    const r = (0, import_child_process.spawnSync)("node", ["-e", script], { encoding: "utf-8", timeout: timeoutMs + 2e3 });
+    const script = `const input=JSON.parse(require('fs').readFileSync(0,'utf8'));const {URL}=require('url');const u=new URL(input.url);const mod=u.protocol==='https:'?require('https'):require('http');const opts={hostname:u.hostname,port:u.port||undefined,path:u.pathname+(u.search||''),method:input.method,headers:input.headers};const bodyStr=input.body; if(bodyStr!=null)opts.headers['Content-Length']=Buffer.byteLength(bodyStr,'utf-8');const chunks=[];const req=mod.request(opts,res=>{res.on('data',d=>chunks.push(d));res.on('end',()=>{process.stdout.write(JSON.stringify({s:res.statusCode,b:Buffer.concat(chunks).toString('utf-8')}))})});let done=false;const fail=(msg)=>{if(done)return;done=true;process.stdout.write(JSON.stringify({s:0,b:'',e:msg}))};req.on('error',e=>fail(e.message));req.on('socket',s=>{s.setTimeout(input.timeout,()=>{req.destroy();fail('timeout')})});req.setTimeout(input.timeout,()=>{req.destroy();fail('timeout')});if(bodyStr!=null)req.write(bodyStr,'utf-8');req.end();`;
+    const requestBody = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);
+    const requestInput = JSON.stringify({ url: url2, method: method.toUpperCase(), headers: headersObj, body: requestBody, timeout: timeoutMs });
+    const r = (0, import_child_process.spawnSync)("node", ["-e", script], { input: requestInput, encoding: "utf-8", timeout: timeoutMs + 2e3 });
     if (r.error) return { status: 0, body: "", error: r.error.message };
     const parsed = JSON.parse(r.stdout || "{}");
     return { status: parsed.s || 0, body: parsed.b || "", ...parsed.e && { error: parsed.e } };

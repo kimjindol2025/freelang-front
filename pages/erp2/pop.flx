@@ -1,0 +1,135 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-pop-warehouse-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name"))) (erp2-pop-warehouse-options (rest rows)))))
+
+(defn erp2-pop-result-status [status]
+  (if (= status "confirmed") "확정" "작성중"))
+
+(defn erp2-pop-result-rows [rows employee-id work-order-id]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str (h "td" {} (get (first rows) "doc_no"))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "good_qty")))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "defect_qty")))
+      (h "td" {} (erp2-pop-result-status (get (first rows) "status")))
+      (h "td" {} (if (and (= (get (first rows) "status") "draft") (= (get (first rows) "created_by") employee-id))
+        (str (h "form" {:method "POST" :action "/erp2/pop" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "edit"})
+            (h! "input" {:type "hidden" :name "result_id" :value (get (first rows) "id")})
+            (h! "input" {:type "hidden" :name "work_order_id" :value work-order-id})
+            (h! "input" {:type "number" :name "good_qty" :min "0" :step "0.001" :value (get (first rows) "good_qty") :aria-label "양품 수량 수정"})
+            (h! "input" {:type "number" :name "defect_qty" :min "0" :step "0.001" :value (get (first rows) "defect_qty") :aria-label "불량 수량 수정"})
+            (h "select" {:name "inspection" :aria-label "검사 결과"} (str (h "option" {:value "na"} "미검사") (h "option" {:value "pass"} "합격") (h "option" {:value "fail"} "불합격")))
+            (h "button" {:class "e2-btn secondary" :type "submit"} "수정")))
+          (h "form" {:method "POST" :action "/erp2/pop"}
+            (str (h! "input" {:type "hidden" :name "action" :value "delete"})
+              (h! "input" {:type "hidden" :name "result_id" :value (get (first rows) "id")})
+              (h! "input" {:type "hidden" :name "work_order_id" :value work-order-id})
+              (h "button" {:class "e2-btn secondary" :type "submit"} "삭제"))))
+        (if (= (get (first rows) "status") "draft") "확정 대기" "완료"))))
+      (erp2-pop-result-rows (rest rows) employee-id work-order-id)))))
+
+(defn erp2-pop-order-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (h "a" {:href (str "/erp2/pop?id=" (get (first rows) "id"))} (get (first rows) "doc_no")))
+      (h "td" {} (get (first rows) "item_name"))
+      (h "td" {} (get (first rows) "assignee_name"))
+      (h "td" {} (get (first rows) "process"))
+      (h "td" {} (str (get (first rows) "progress") "%"))
+      (h "td" {} (get (first rows) "due_date"))))
+      (erp2-pop-order-rows (rest rows)))))
+
+(defn erp2-pop-board [rows]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "생산 작업판")
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "배정된 진행 작업이 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "작업지시") (h "th" {} "제품") (h "th" {} "담당자") (h "th" {} "공정") (h "th" {} "진행") (h "th" {} "납기"))))
+            (h "tbody" {} (erp2-pop-order-rows rows)))))))))
+
+(defn erp2-pop-material-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "item_name"))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "required_qty")))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "issued_qty")))
+      (h "td" {} (h! "input" {:type "number" :name (str "qty_" (get (first rows) "item_id")) :min "0" :max (get (first rows) "remaining") :step "0.001" :value "0" :aria-label (str (get (first rows) "item_name") " 불출 수량")}))))
+      (erp2-pop-material-rows (rest rows)))))
+
+(defn erp2-pop-detail [order materials warehouses results employee-id]
+  (h "div" {:class "e2-rec"}
+    (str
+      (h "section" {:class "e2-card"}
+        (str (h "div" {:class "e2-toolbar"} (str (h "h2" {:class "e2-section-title"} (str (get order "doc_no") " · " (get order "item_name")))
+          (h "a" {:class "e2-btn secondary" :href "/erp2/pop"} "작업판으로")))
+          (h "p" {:class "e2-sub"} (str "공정: " (get order "process") " · 담당: " (or (get order "assignee_name") "미배정") " · 납기: " (get order "due_date")))
+          (h "p" {} (get order "instructions"))
+          (h "form" {:method "POST" :action "/erp2/pop" :class "e2-form"}
+            (str (h! "input" {:type "hidden" :name "action" :value "start"})
+              (h! "input" {:type "hidden" :name "work_order_id" :value (get order "id")})
+              (h "button" {:class "e2-btn" :type "submit"} "작업 시작")))))
+      (h "section" {:class "e2-card"}
+        (str (h "h2" {:class "e2-section-title"} "자재 불출")
+          (if (= (length materials) 0) (h "p" {:class "e2-sub"} "BOM 자재가 없습니다.")
+            (h "form" {:method "POST" :action "/erp2/pop" :class "e2-form"}
+              (str (h! "input" {:type "hidden" :name "action" :value "issue"})
+                (h! "input" {:type "hidden" :name "work_order_id" :value (get order "id")})
+                (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "pop-source"} "자재 창고") (h "select" {:id "pop-source" :name "from_warehouse_id"} (erp2-pop-warehouse-options warehouses))))
+                (h "div" {:class "e2-field e2-wide"} (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+                  (str (h "thead" {} (h "tr" {} (str (h "th" {} "자재") (h "th" {} "필요") (h "th" {} "불출") (h "th" {} "이번 불출"))))
+                    (h "tbody" {} (erp2-pop-material-rows materials)))))
+                (h "button" {:class "e2-btn" :type "submit"} "선택 자재 불출")))))
+      (h "section" {:class "e2-card"}
+        (str (h "h2" {:class "e2-section-title"} "생산 실적")
+          (if (= (length results) 0) (h "p" {:class "e2-sub"} "등록한 실적이 없습니다.") (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+            (str (h "thead" {} (h "tr" {} (str (h "th" {} "실적") (h "th" {} "양품") (h "th" {} "불량") (h "th" {} "상태") (h "th" {} "처리"))))
+              (h "tbody" {} (erp2-pop-result-rows results employee-id (get order "id"))))))
+          (h "form" {:method "POST" :action "/erp2/pop" :class "e2-form"}
+            (str (h! "input" {:type "hidden" :name "action" :value "result"})
+              (h! "input" {:type "hidden" :name "work_order_id" :value (get order "id")})
+              (h "div" {:class "e2-field"} (str (h "label" {:for "pop-good"} "양품 수량") (h! "input" {:id "pop-good" :name "good_qty" :type "number" :min "0" :step "0.001" :required true})))
+              (h "div" {:class "e2-field"} (str (h "label" {:for "pop-defect"} "불량 수량") (h! "input" {:id "pop-defect" :name "defect_qty" :type "number" :min "0" :step "0.001" :value "0" :required true})))
+              (h "div" {:class "e2-field"} (str (h "label" {:for "pop-reason"} "불량 사유") (h! "input" {:id "pop-reason" :name "defect_reason" :maxlength "1000"})))
+              (h "div" {:class "e2-field"} (str (h "label" {:for "pop-inspection"} "검사") (h "select" {:id "pop-inspection" :name "inspection"} (str (h "option" {:value "na"} "미검사") (h "option" {:value "pass"} "합격") (h "option" {:value "fail"} "불합격")))))
+              (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "pop-memo"} "비고") (h! "input" {:id "pop-memo" :name "memo" :maxlength "2000"})))
+              (h "button" {:class "e2-btn" :type "submit"} "실적 저장")))))))))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [user-id (get user "id")
+            role (or (get user "employee_role") (get user "role"))
+            employee (first (db-query ERP2-DB "SELECT id FROM erp2_employees WHERE auth_user_id=? AND active=1" [user-id]))
+            id (str-to-num (or (server-req-query req "id") "0"))
+            order (if (> id 0) (first (db-query ERP2-DB "SELECT w.*,i.name AS item_name,e.name AS assignee_name FROM erp2_work_orders w JOIN erp2_items i ON i.id=w.item_id LEFT JOIN erp2_employees e ON e.id=w.assignee_id WHERE w.id=?" [id])) nil)
+            permitted (if order (erp2-pop-order-access user-id role id) false)
+            rows (db-query ERP2-DB (if (or (= role "owner") (= role "admin") (= role "office"))
+              "SELECT w.id,w.doc_no,w.progress,w.due_date,w.process,i.name AS item_name,e.name AS assignee_name FROM erp2_work_orders w JOIN erp2_items i ON i.id=w.item_id LEFT JOIN erp2_employees e ON e.id=w.assignee_id WHERE w.docstatus='confirmed' AND w.status NOT IN ('done','closed') ORDER BY w.priority DESC,w.due_date,w.id"
+              "SELECT w.id,w.doc_no,w.progress,w.due_date,w.process,i.name AS item_name,e.name AS assignee_name FROM erp2_work_orders w JOIN erp2_items i ON i.id=w.item_id LEFT JOIN erp2_employees e ON e.id=w.assignee_id WHERE w.docstatus='confirmed' AND w.status NOT IN ('done','closed') AND w.assignee_id=? ORDER BY w.priority DESC,w.due_date,w.id") (if (or (= role "owner") (= role "admin") (= role "office")) [] (if employee [(get employee "id")] [-1])) )
+            materials (if permitted (db-query ERP2-DB "SELECT m.item_id,i.name AS item_name,m.required_qty,m.issued_qty,ROUND(m.required_qty-m.issued_qty,3) AS remaining FROM erp2_work_order_materials m JOIN erp2_items i ON i.id=m.item_id WHERE m.work_order_id=? ORDER BY i.code" [id]) [])
+            warehouses (db-query ERP2-DB "SELECT id,code,name FROM erp2_warehouses WHERE kind='warehouse' AND active=1 ORDER BY code" [])
+            results (if permitted (db-query ERP2-DB "SELECT id,doc_no,good_qty,defect_qty,status,created_by FROM erp2_production_results WHERE work_order_id=? ORDER BY id DESC" [id]) [])
+            content (str (if (= (server-req-query req "saved") "1") (erp2-alert "POP 작업을 저장했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "작업 권한, 수량 또는 창고 재고를 확인하세요." true) "")
+              (if (> id 0) (if permitted (erp2-pop-detail order materials warehouses results (if employee (get employee "id") 0)) (erp2-alert "작업지시에 접근할 수 없습니다." true)) (erp2-pop-board rows)))]
+        (erp2-shell "POP 생산 작업판" "담당 작업 확인, 자재 불출과 현장 생산실적 입력" "/erp2/pop" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            user-id (get user "id")
+            role (or (get user "employee_role") (get user "role"))
+            id (erp2-text (get body "work_order_id"))
+            base (str "/erp2/pop?id=" id)
+            action (erp2-text (get body "action"))
+            result (cond
+              (= action "start") (erp2-start-pop-work-order user-id role body)
+              (= action "issue") (erp2-pop-issue-materials user-id role body)
+              (= action "result") (erp2-create-production-result user-id role body)
+              (= action "edit") (erp2-update-production-result user-id role body)
+              (= action "delete") (erp2-delete-production-result user-id body)
+              true "invalid")]
+        (if (= result "ok") (server-redirect (str base "&saved=1")) (server-redirect (str base "&error=1")))))))

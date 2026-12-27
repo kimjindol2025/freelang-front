@@ -1,0 +1,5 @@
+(define ERP2-LARGE-HTTP-BODY (json-stringify {"payload" (str-repeat "x" 160000)}))
+(if (< (length ERP2-LARGE-HTTP-BODY) 131072) (throw "large HTTP fixture is below the process argument limit"))
+(define ERP2-LARGE-HTTP-RESPONSE (http_request_timeout "POST" "http://127.0.0.1:44091/large" {"Content-Type" "application/json"} ERP2-LARGE-HTTP-BODY 10000))
+(if (not (= (get ERP2-LARGE-HTTP-RESPONSE "status") 201)) (throw (str "large HTTP request failed: " (get ERP2-LARGE-HTTP-RESPONSE "error"))))
+(println "FreeLang HTTP large-body test passed (>160 KB request)")

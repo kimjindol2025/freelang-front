@@ -1,0 +1,27 @@
+; AI evaluation fixture — validated server form with explicit success/error states.
+
+(defn render [req]
+  (let [error   (server-req-query req "error")
+        success (server-req-query req "success")]
+    (layout-html "폼 검증 평가"
+      (str
+        (h "h1" {} "문의 폼")
+        (if (= error "1")
+          (h "p" {:class "form-error"} "필수 항목을 확인해 주세요.")
+          "")
+        (if (= success "1")
+          (h "p" {:class "form-success"} "접수 성공")
+          "")
+        (h "form" {:method "post" :action "/ai-eval/form"}
+          (str
+            (h "input" {:name "name" :placeholder "이름"})
+            (h "input" {:name "email" :type "email" :placeholder "이메일"})
+            (h "button" {:type "submit"} "보내기"))))
+      req)))
+
+(defn render_post [req]
+  (let [result (form-validate req ["name" "email"])
+        valid  (get result "valid")]
+    (if valid
+      (server-redirect "/ai-eval/form?success=1")
+      (server-redirect "/ai-eval/form?error=1"))))

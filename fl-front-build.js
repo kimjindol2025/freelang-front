@@ -1583,6 +1583,7 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
   const contentLines = content.split('\n');
   const markerRe = /^; ── (pages\/[^\s]+\.flx) ──/;
   const accurateMap = {};
+  const accurateSourceMapLines = {};
   let curFile = null, curStart = 0;
   contentLines.forEach((line, idx) => {
     const m = line.match(markerRe);
@@ -1590,11 +1591,19 @@ dialog[open]{opacity:1;transform:scale(1) translateY(0)}
       if (curFile) accurateMap[`${curStart}-${idx - 1}`] = curFile;
       curFile = m[1];
       curStart = idx + 2; // 마커 다음 줄, 1-indexed
+      const sourceLineCount = fs.readFileSync(curFile, 'utf8').split(/\r?\n/).length;
+      for (let sourceLine = 1; sourceLine <= sourceLineCount; sourceLine++) {
+        accurateSourceMapLines[String(curStart + sourceLine - 1)] = {
+          file: curFile,
+          line: sourceLine,
+          column: 1,
+        };
+      }
     }
   });
   if (curFile) accurateMap[`${curStart}-${contentLines.length}`] = curFile;
 
-  return { content, sourceMap: accurateMap, sourceMapLines };
+  return { content, sourceMap: accurateMap, sourceMapLines: accurateSourceMapLines };
 }
 
 const BUILD_START = Date.now();
@@ -1779,13 +1788,16 @@ function validateIslandJs(routes) {
       const { scripts } = islandCompiler.compileFileIslands(islands.map(i => i.block).join('\n'));
       new Function(scripts.join('\n')); // 실행하지 않고 문법만 검증
     } catch (e) {
-      errors.push({ file: path.basename(r.file), msg: e.message.split('\n')[0] });
+      errors.push({ file: path.relative(ROOT, r.file), msg: e.message.split('\n')[0] });
     }
   }
   if (errors.length) {
     console.log('\n\x1b[31m❌ Island JS 오류 — 브라우저에서 깨짐, 빌드 중단\x1b[0m');
-    for (const { file, msg } of errors) console.log(`  \x1b[31m✗\x1b[0m ${file} — ${msg}`);
-    process.exit(1);
+    for (const { file, msg } of errors) {
+      console.log(`  \x1b[31m✗\x1b[0m ${file} — ${msg}`);
+      if (JSON_MODE) issue('error', 'island-js-syntax', file, 0, msg, 0, { stage: 'island-compile' });
+    }
+    if (!JSON_MODE) process.exit(1);
   }
   console.log('  \x1b[32m✅ Island JS 문법 정상\x1b[0m');
 }

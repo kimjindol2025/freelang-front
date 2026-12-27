@@ -1,0 +1,103 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-blog-status-label [status]
+  (cond (= status "draft") "초안" (= status "approved") "승인" (= status "published") "게시" true status))
+
+(defn erp2-blog-work-order-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "doc_no") " · " (get (first rows) "item_name")))
+      (erp2-blog-work-order-options (rest rows)))))
+
+(defn erp2-blog-list-rows [rows]
+  (if (= (length rows) 0) (h "tr" {} (h "td" {:colspan "5"} "등록된 글이 없습니다."))
+    (str (h "tr" {} (str
+      (h "td" {} (h "a" {:href (str "/erp2/blog?id=" (get (first rows) "id"))} (if (= (get (first rows) "title") "") "제목 없는 글" (get (first rows) "title"))))
+      (h "td" {} (or (get (first rows) "work_order_no") "—"))
+      (h "td" {} (str (get (first rows) "photo_count") "장"))
+      (h "td" {} (erp2-blog-status-label (get (first rows) "status")))
+      (h "td" {} (if (= (get (first rows) "published_url") "") "—" (h "a" {:href (get (first rows) "published_url") :target "_blank" :rel "noreferrer"} "주소 보기")))))
+      (erp2-blog-list-rows (rest rows)))))
+
+(defn erp2-blog-create-form [work-orders]
+  (h "section" {:class "e2-card"} (str
+    (h "h2" {:class "e2-section-title"} "새 글 초안")
+    (h "p" {:class "e2-sub"} "현장 사진 1~10장을 올리면 글을 저장하고 사진 기반 AI 초안을 생성합니다.")
+    (h "form" {:method "POST" :action "/erp2/blog" :enctype "multipart/form-data" :class "e2-form"} (str
+      (h! "input" {:type "hidden" :name "action" :value "create"})
+      (h "div" {:class "e2-field"} (str (h "label" {:for "blog-title"} "제목") (h! "input" {:id "blog-title" :name "title" :maxlength "300" :placeholder "예: 알루미늄 브래킷 가공"})))
+      (h "div" {:class "e2-field"} (str (h "label" {:for "blog-work-order"} "작업지시") (h "select" {:id "blog-work-order" :name "work_order_id"} (str (h "option" {:value "0"} "연결 안 함") (erp2-blog-work-order-options work-orders)))))
+      (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "blog-photos"} "현장 사진 · JPG, PNG, WebP · 장당 10MB 이하") (h! "input" {:id "blog-photos" :name "photos" :type "file" :accept "image/jpeg,image/png,image/webp" :multiple true :required true})))
+      (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "사진과 초안 저장")))))))
+
+(defn erp2-blog-detail [post]
+  (if (= post nil) (h "section" {:class "e2-card"} "글을 선택하면 사진과 초안을 검토할 수 있습니다.")
+    (let [id (get post "id")
+          photos (or (try (json_parse (get post "photo_paths")) (catch $e nil)) [])
+          locked (= (get post "status") "published")]
+      (str
+        (h "section" {:class "e2-card"} (str
+          (h "div" {:class "e2-toolbar"} (str (h "h2" {:class "e2-section-title"} (str "초안 검토 · " (erp2-blog-status-label (get post "status")))) (h "a" {:href "/erp2/blog"} "목록")))
+          (h "form" {:method "POST" :action "/erp2/blog" :class "e2-form"} (str
+            (h! "input" {:type "hidden" :name "action" :value "save"})
+            (h! "input" {:type "hidden" :name "id" :value id})
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "blog-edit-title"} "제목") (h! "input" {:id "blog-edit-title" :name "title" :value (get post "title") :maxlength "300" :disabled locked})))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "blog-body"} "본문") (h "textarea" {:id "blog-body" :name "body" :rows "12" :maxlength "30000" :disabled locked} (get post "body"))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "blog-published-url"} "게시 주소 · HTTPS") (h! "input" {:id "blog-published-url" :name "published_url" :type "url" :value (get post "published_url") :maxlength "2000" :disabled locked})))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "사진") (h "div" {:class "e2-top-actions" :style "justify-content:flex-start;flex-wrap:wrap"} (erp2-blog-photo-rows photos))))
+            (if locked "" (h "div" {:class "e2-field"} (h "button" {:class "e2-btn" :type "submit"} "내용 저장")))))
+          (if locked "" (str
+            (if (= (get post "status") "draft") (h "form" {:method "POST" :action "/erp2/blog" :class "e2-top-actions"} (str (h! "input" {:type "hidden" :name "action" :value "generate"}) (h! "input" {:type "hidden" :name "id" :value id}) (h "button" {:class "e2-btn secondary" :type "submit"} "사진으로 AI 초안 만들기"))) "")
+            (if (= (get post "status") "draft") (h "form" {:method "POST" :action "/erp2/blog" :class "e2-top-actions" :style "margin-top:10px"} (str (h! "input" {:type "hidden" :name "action" :value "approve"}) (h! "input" {:type "hidden" :name "id" :value id}) (h "button" {:class "e2-btn secondary" :type "submit" :disabled (= (str-trim (get post "body")) "")} "초안 승인"))) "")
+            (if (= (get post "status") "approved") (h "form" {:method "POST" :action "/erp2/blog" :class "e2-top-actions" :style "margin-top:10px"} (str (h! "input" {:type "hidden" :name "action" :value "publish"}) (h! "input" {:type "hidden" :name "id" :value id}) (h! "input" {:type "hidden" :name "published_url" :value (get post "published_url")}) (h "button" {:class "e2-btn" :type "submit"} "게시 주소 확정"))) "")))
+          (h "p" {:class "e2-sub" :style "margin-top:12px"} "AI에는 사진만 전송하며 거래처·고객 정보와 금액을 포함하지 말라고 요청합니다. 외부 블로그 게시 자체는 수동으로 진행합니다.")))))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [id (str-to-num (or (server-req-query req "id") "0"))
+            status (erp2-text (server-req-query req "status"))
+            filter-status (if (or (= status "draft") (= status "approved") (= status "published")) status "")
+            q (str-trim (or (server-req-query req "q") ""))
+            like (str "%" q "%")
+            rows (db-query ERP2-DB "SELECT b.id,b.title,b.status,b.published_url,b.created_at,COALESCE(w.doc_no,'') AS work_order_no,json_array_length(b.photo_paths) AS photo_count FROM erp2_blog_posts b LEFT JOIN erp2_work_orders w ON w.id=b.work_order_id WHERE (?='' OR b.status=?) AND (?='' OR b.title LIKE ? OR COALESCE(w.doc_no,'') LIKE ?) ORDER BY b.created_at DESC LIMIT 200" [filter-status filter-status q like like])
+            post (if (> id 0) (first (db-query ERP2-DB "SELECT b.*,COALESCE(w.doc_no,'') AS work_order_no FROM erp2_blog_posts b LEFT JOIN erp2_work_orders w ON w.id=b.work_order_id WHERE b.id=?" [id])) nil)
+            work-orders (db-query ERP2-DB "SELECT w.id,w.doc_no,COALESCE(i.name,'') AS item_name FROM erp2_work_orders w LEFT JOIN erp2_items i ON i.id=w.item_id ORDER BY w.id DESC LIMIT 100" [])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "블로그 글과 상태를 저장했습니다." false) "")
+              (if (= (server-req-query req "draft") "1") (erp2-alert "사진 기반 AI 초안을 생성했습니다. 내용을 검토한 뒤 저장하세요." false) "")
+              (if (= (server-req-query req "ai") "missing") (erp2-alert "사진과 글은 저장했습니다. AI_API_KEY를 설정한 뒤 초안을 생성할 수 있습니다." true) "")
+              (if (= (server-req-query req "ai") "failed") (erp2-alert "사진과 글은 저장했지만 AI 초안을 만들지 못했습니다. 설정을 확인한 뒤 다시 시도하세요." true) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "요청을 처리하지 못했습니다. 사진 형식·크기, 글 상태, AI 연결 설정을 확인하세요." true) "")
+              (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "블로그·사진 관리")
+                (h "form" {:method "GET" :action "/erp2/blog" :class "e2-form"} (str
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "blog-search"} "제목·작업지시") (h! "input" {:id "blog-search" :name "q" :value q :maxlength "100"})))
+                  (h "div" {:class "e2-field"} (h "select" {:name "status" :aria-label "글 상태"} (str
+                    (h "option" {:value "" :selected (= filter-status "")} "전체")
+                    (h "option" {:value "draft" :selected (= filter-status "draft")} "초안")
+                    (h "option" {:value "approved" :selected (= filter-status "approved")} "승인")
+                    (h "option" {:value "published" :selected (= filter-status "published")} "게시")))
+                  (h "div" {:class "e2-field"} (h "button" {:class "e2-btn secondary" :type "submit"} "조회"))))
+                (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+                  (h "thead" {} (h "tr" {} (str (h "th" {} "제목") (h "th" {} "작업지시") (h "th" {} "사진") (h "th" {} "상태") (h "th" {} "게시 주소"))))
+                  (h "tbody" {} (erp2-blog-list-rows rows))))))))
+              (erp2-blog-create-form work-orders)
+              (erp2-blog-detail post))]
+        (erp2-shell "블로그·사진 관리" "현장 사진으로 초안을 만들고 승인·게시 상태를 기록합니다." "/erp2/blog" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body") action (erp2-text (get body "action")) id (str-to-num (get body "id"))]
+        (cond
+          (= action "create") (let [result (erp2-blog-post-create user body (server-req-files req))]
+            (if (get result "ok")
+              (let [post-id (get (get result "post") "id") draft (erp2-blog-generate-draft post-id)]
+                (server-redirect (str "/erp2/blog?id=" post-id (if (get draft "ok") "&draft=1" (if (= (get draft "message") "AI_API_KEY 설정이 필요합니다.") "&ai=missing" "&ai=failed")))))
+              (server-redirect "/erp2/blog?error=1")))
+          (= action "save") (let [result (erp2-blog-post-update user body)]
+            (if (get result "ok") (server-redirect (str "/erp2/blog?id=" id "&saved=1")) (server-redirect (str "/erp2/blog?id=" id "&error=1"))))
+          (= action "generate") (let [result (erp2-blog-generate-draft id)]
+            (if (get result "ok") (server-redirect (str "/erp2/blog?id=" id "&draft=1")) (server-redirect (str "/erp2/blog?id=" id "&error=1"))))
+          (or (= action "approve") (= action "publish")) (let [result (erp2-blog-post-transition user {"id" id "status" (if (= action "approve") "approved" "published") "published_url" (get body "published_url")})]
+            (if (get result "ok") (server-redirect (str "/erp2/blog?id=" id "&saved=1")) (server-redirect (str "/erp2/blog?id=" id "&error=1"))))
+          true (server-redirect "/erp2/blog?error=1"))))))

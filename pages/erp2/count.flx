@@ -1,0 +1,49 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-count-warehouse-options [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (str (get (first rows) "id")) selected)} (str (get (first rows) "code") " · " (get (first rows) "name"))) (erp2-count-warehouse-options (rest rows) selected))))
+
+(defn erp2-count-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "code"))
+      (h "td" {} (get (first rows) "name"))
+      (h "td" {} (get (first rows) "unit"))
+      (h "td" {:style "text-align:right"} (number_format (get (first rows) "system_qty")))
+      (h "td" {} (h! "input" {:aria-label (str (get (first rows) "code") " 실사 수량") :name (str "counted_qty_" (get (first rows) "id")) :type "number" :min "0" :step "0.001" :placeholder "실사 수량" :style "width:140px"}))))
+      (erp2-count-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [warehouses (db-query ERP2-DB "SELECT id,code,name FROM erp2_warehouses WHERE active=1 ORDER BY code" [])
+            selected (or (server-req-query req "warehouse_id") (if (> (length warehouses) 0) (str (get (first warehouses) "id")) ""))
+            rows (if (= selected "") [] (db-query ERP2-DB "SELECT i.id,i.code,i.name,i.unit,COALESCE(s.qty,0) AS system_qty FROM erp2_items i LEFT JOIN erp2_warehouse_stock s ON s.item_id=i.id AND s.warehouse_id=? WHERE i.active=1 AND i.track_stock=1 ORDER BY i.code LIMIT 500" [(str-to-num selected)]))
+            content (str
+              (if (= (server-req-query req "error") "1") (erp2-alert "창고, 실사일, 입력한 수량을 확인하세요. 수량을 입력한 품목이 하나 이상 필요합니다." true) "")
+              (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "창고 재고실사")
+                (h "form" {:method "GET" :action "/erp2/count" :class "e2-form"}
+                  (str (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "count-warehouse"} "실사 창고") (h "select" {:id "count-warehouse" :name "warehouse_id"} (erp2-count-warehouse-options warehouses selected))))
+                    (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn secondary" :type "submit"} "수량 조회"))))
+                (h "p" {:class "e2-sub"} "재고관리 품목의 실사 수량을 입력해 한 건의 재고조정 초안을 만듭니다. 저장 전에는 장부 수량이 바뀌지 않습니다.")
+                (h "a" {:href "/erp2/adjustments?reason=count" :data-spa "1" :class "e2-pill"} "재고조정·실사 문서 열기 →")
+                (if (= selected "") "" (h "a" {:href (str "/erp2/print?type=stock-count&warehouse_id=" selected) :target "_blank" :rel "noopener" :class "e2-pill"} "실사표 인쇄 · PDF 저장"))
+                (if (= (length rows) 0) (h "div" {:class "e2-empty"} "실사할 품목이 없습니다.")
+                  (h "form" {:method "POST" :action "/erp2/count"}
+                    (str (h! "input" {:type "hidden" :name "warehouse_id" :value selected})
+                      (h "div" {:class "e2-form" :style "margin:16px 0"}
+                        (str (h "div" {:class "e2-field"} (str (h "label" {:for "count-date"} "실사일") (h! "input" {:id "count-date" :type "date" :name "doc_date" :required true :value (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS today" [])) "today")})))
+                          (h "div" {:class "e2-field"} (str (h "label" {:for "count-memo"} "비고") (h! "input" {:id "count-memo" :name "memo" :maxlength "1000"}))))
+                      (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+                        (str (h "thead" {} (h "tr" {} (str (h "th" {} "품목코드") (h "th" {} "품목명") (h "th" {} "단위") (h "th" {:style "text-align:right"} "장부 수량") (h "th" {} "실사 수량")))) (h "tbody" {} (erp2-count-rows rows))))
+                      (h "p" {:class "e2-sub" :style "margin:12px 0"} "실사한 품목만 입력하세요. 0도 실사 수량으로 저장됩니다.")
+                      (h "button" {:class "e2-btn" :type "submit"} "입력 품목을 한 문서로 저장")))))))))]
+        (erp2-shell "재고실사" "장부 수량과 현장 실사 수량을 대조해 조정 초안을 만듭니다." "/erp2/count" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [id (erp2-create-stock-count (get req "body"))]
+        (if id (server-redirect (str "/erp2/adjustments?edit=" id "&saved=count"))
+          (server-redirect "/erp2/count?error=1"))))))

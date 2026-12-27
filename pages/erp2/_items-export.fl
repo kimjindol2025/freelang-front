@@ -1,0 +1,17 @@
+(defn erp2-item-export-rows [rows]
+  (if (= (length rows) 0) ""
+    (str "\r\n" (erp2-csv-field (get (first rows) "code")) ","
+      (erp2-csv-field (get (first rows) "name")) ","
+      (erp2-csv-field (get (first rows) "spec")) ","
+      (erp2-csv-field (get (first rows) "material")) ","
+      (erp2-csv-field (get (first rows) "unit")) ","
+      (erp2-csv-field (erp2-item-type-label (get (first rows) "item_type"))) ","
+      (erp2-csv-field (if (= (get (first rows) "track_stock") 1) "예" "아니오")) ","
+      (erp2-csv-field (get (first rows) "sale_price")) ","
+      (erp2-csv-field (get (first rows) "buy_price")) ","
+      (erp2-csv-field (get (first rows) "safety_stock")) ","
+      (erp2-csv-field (get (first rows) "supplier_code")) ","
+      (erp2-csv-field (get (first rows) "warehouse_code")) ","
+      (erp2-csv-field (get (first rows) "process")) ","
+      (erp2-csv-field (if (= (get (first rows) "active") 1) "사용 중" "사용 안 함"))
+      (erp2-item-export-rows (rest rows)))))

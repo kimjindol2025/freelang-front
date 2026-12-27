@@ -1,0 +1,248 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-money-partner-options [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (get (first rows) "id") selected)} (get (first rows) "name")) (erp2-money-partner-options (rest rows) selected))))
+
+(defn erp2-money-reference-options [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (get (first rows) "id") selected)} (str (get (first rows) "doc_no") " · " (get (first rows) "partner_name") " · " (number_format (get (first rows) "amount")) "원")) (erp2-money-reference-options (rest rows) selected))))
+
+(defn erp2-money-balance-rows [rows direction]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "code"))
+      (h "td" {} (str (h "a" {:class "e2-link" :href (str "/erp2/money?view=" (if (= direction "in") "receivables" "payables") "&partner=" (get (first rows) "id") "&direction=" direction)} (get (first rows) "name"))
+        (if (get (first rows) "over_limit") (h "span" {:class "e2-pill" :style "margin-left:8px;background:#fff0ee;color:#a7382c"} "여신한도 초과") "")))
+      (h "td" {:style (str "text-align:right" (if (get (first rows) "over_limit") ";color:#a7382c;font-weight:700" ""))} (str (number_format (get (first rows) "balance")) "원"))
+      (if (= direction "in") (h "td" {:style "text-align:right"} (if (> (get (first rows) "credit_limit") 0) (str (number_format (get (first rows) "credit_limit")) "원") "미설정")) "")))
+      (erp2-money-balance-rows (rest rows) direction))))
+
+(defn erp2-money-balance-table [title rows direction]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} title)
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "미수·미지급 잔액이 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "거래처 코드") (h "th" {} "거래처 · 원장 보기") (h "th" {:style "text-align:right"} (if (= direction "in") "미수금" "미지급금")) (if (= direction "in") (h "th" {:style "text-align:right"} "여신한도") "")))) (h "tbody" {} (erp2-money-balance-rows rows direction)))))))))
+
+(defn erp2-money-ledger-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "doc_date"))
+      (h "td" {} (get (first rows) "kind"))
+      (h "td" {} (get (first rows) "doc_no"))
+      (h "td" {:style "text-align:right"} (str (if (or (= (get (first rows) "kind") "수금") (= (get (first rows) "kind") "지급")) "−" "+") (number_format (get (first rows) "amount")) "원"))
+      (h "td" {:style "text-align:right"} (str (number_format (get (first rows) "running_balance")) "원"))))
+      (erp2-money-ledger-rows (rest rows)))))
+
+(defn erp2-money-ledger-view [partner direction rows balance]
+  (if (= partner nil) ""
+    (let [credit-limit (or (get partner "credit_limit") 0)
+          over-limit (and (= direction "in") (> credit-limit 0) (> balance credit-limit))]
+      (h "section" {:class "e2-card"}
+        (str (h "div" {:class "e2-toolbar"} (str
+          (h "h2" {:class "e2-section-title" :style "margin:0"} (str (get partner "name") (if (= direction "in") " 미수 원장" " 미지급 원장")))
+          (h "a" {:class "e2-btn secondary" :href (str "/erp2/money?view=" (if (= direction "in") "receivables" "payables"))} "전체 잔액으로")))
+          (h "p" {:class "e2-sub" :style "text-align:right"} (str "현재 잔액 " (number_format balance) "원"
+            (if (= direction "in") (str " · 여신한도 " (if (> credit-limit 0) (str (number_format credit-limit) "원") "미설정") (if over-limit " · 여신한도 초과" "")) "")))
+          (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+            (h "thead" {} (h "tr" {} (str (h "th" {} "일자") (h "th" {} "구분") (h "th" {} "문서번호") (h "th" {:style "text-align:right"} "증감") (h "th" {:style "text-align:right"} "누계"))))
+            (h "tbody" {} (if (= (length rows) 0) (h "tr" {} (h "td" {:colspan "5"} "기준일 이후 내역이 없습니다.")) (erp2-money-ledger-rows rows)))))))))))
+
+(defn erp2-money-payment-cancel-action [row can-cancel view]
+  (if (and can-cancel (= (get row "status") "confirmed"))
+    (h "details" {:style "display:inline-block"}
+      (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "취소")
+        (h "form" {:method "POST" :action "/erp2/money" :class "e2-form" :style "min-width:250px;padding:10px"}
+          (str (h! "input" {:type "hidden" :name "action" :value "cancel"})
+            (h! "input" {:type "hidden" :name "payment_id" :value (get row "id")})
+            (h! "input" {:type "hidden" :name "view" :value view})
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "취소 사유 *") (h "textarea" {:name "reason" :rows "2" :maxlength "1000" :required true} "")))
+            (h "button" {:class "e2-btn" :type "submit"} "취소 확정")))))
+    ""))
+
+(defn erp2-money-payment-rows [rows can-cancel view]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (h "a" {:class "e2-link" :href (str "/erp2/money/" (if (= (get (first rows) "direction") "in") "receipts" "payments") "/" (get (first rows) "id")) :data-spa "1"} (get (first rows) "doc_no")))
+      (h "td" {} (get (first rows) "doc_date"))
+      (h "td" {} (get (first rows) "partner_name"))
+      (if (= view "") (h "td" {} (if (= (get (first rows) "direction") "in") "수금" "지급")) "")
+      (h "td" {} (cond (= (get (first rows) "method") "bank") "계좌이체" (= (get (first rows) "method") "cash") "현금" (= (get (first rows) "method") "card") "카드" (= (get (first rows) "method") "bill") "어음" (= (get (first rows) "method") "offset") "상계" true (get (first rows) "method")))
+      (h "td" {:style "text-align:right"} (str (number_format (get (first rows) "amount")) "원"))
+      (h "td" {} (cond (= (get (first rows) "status") "confirmed") "확정" (= (get (first rows) "status") "cancelled") (get (first rows) "cancel_reason") true "작성중"))
+      (h "td" {} (if (= (get (first rows) "reference_doc_no") "") "—" (get (first rows) "reference_doc_no"))))
+      (erp2-money-payment-rows (rest rows) can-cancel view)))))
+
+(defn erp2-money-payments-table [rows can-cancel status query page total title view]
+  (h "section" {:class "e2-card"}
+    (str (h "div" {:class "e2-toolbar"} (str (h "h2" {:class "e2-section-title" :style "margin:0"} title) (if (or (= view "receipts") (= view "payments")) (h "a" {:class "e2-btn" :href (str "/erp2/money/" view "/new") :data-spa "1"} (if (= view "receipts") "새 수금" "새 지급")) "")))
+      (h "form" {:method "GET" :action "/erp2/money" :class "e2-toolbar"}
+        (str (h! "input" {:type "hidden" :name "view" :value view})
+          (h "select" {:name "status" :aria-label "문서 상태"}
+          (str (h "option" {:value "" :selected (= status "")} "전체")
+            (h "option" {:value "draft" :selected (= status "draft")} "작성중")
+            (h "option" {:value "confirmed" :selected (= status "confirmed")} "확정")
+            (h "option" {:value "cancelled" :selected (= status "cancelled")} "취소")))
+          (h! "input" {:type "search" :name "q" :value query :maxlength "100" :placeholder "문서번호·거래처 검색" :aria-label "문서번호·거래처 검색"})
+          (h "button" {:class "e2-btn" :type "submit"} "검색")))
+      (h "div" {:class "e2-toolbar" :style "justify-content:space-between"} (str
+        (h "span" {:class "e2-sub"} (str "총 " (number_format total) "건 · " page "페이지"))
+        (h "div" {:style "display:flex;gap:8px"} (str
+          (if (> page 1) (h "form" {:method "GET" :action "/erp2/money"} (str (h! "input" {:type "hidden" :name "view" :value view}) (h! "input" {:type "hidden" :name "status" :value status}) (h! "input" {:type "hidden" :name "q" :value query}) (h! "input" {:type "hidden" :name "page" :value (- page 1)}) (h "button" {:class "e2-btn secondary" :type "submit"} "이전")) "")
+          (if (< (* page 50) total) (h "form" {:method "GET" :action "/erp2/money"} (str (h! "input" {:type "hidden" :name "view" :value view}) (h! "input" {:type "hidden" :name "status" :value status}) (h! "input" {:type "hidden" :name "q" :value query}) (h! "input" {:type "hidden" :name "page" :value (+ page 1)}) (h "button" {:class "e2-btn secondary" :type "submit"} "다음")) "")))))
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "수금·지급 문서가 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "문서번호") (h "th" {} "작성일") (h "th" {} "거래처") (if (= view "") (h "th" {} "구분") "") (h "th" {} "결제방법") (h "th" {:style "text-align:right"} "금액") (h "th" {} "상태") (h "th" {} "연결 문서")))) (h "tbody" {} (erp2-money-payment-rows rows can-cancel view)))))))))))
+
+(defn erp2-money-form [partners shipments receipts record today default-direction view]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} (if record "수금·지급 수정" "수금·지급 등록"))
+      (if (= (length partners) 0) (h "p" {:class "e2-sub"} "거래처를 먼저 등록해 주세요.")
+        (h "form" {:method "POST" :action "/erp2/money" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value (if record "update" "create")})
+            (h! "input" {:type "hidden" :name "payment_id" :value (if record (get record "id") "")})
+            (h! "input" {:type "hidden" :name "view" :value view})
+            (if record (h! "input" {:type "hidden" :name "direction" :value (get record "direction")}) "")
+            (h "div" {:class "e2-field"} (str (h "label" {:for "money-direction"} "구분 *") (if record (h "p" {} (if (= (get record "direction") "in") "수금" "지급")) (if (= default-direction "") (h "select" {:id "money-direction" :name "direction"} (str (h "option" {:value "in"} "수금") (h "option" {:value "out"} "지급"))) (str (h "p" {} (if (= default-direction "in") "수금" "지급")) (h! "input" {:type "hidden" :name "direction" :value default-direction}))))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "money-partner"} "거래처 *") (h "select" {:id "money-partner" :name "partner_id" :required true} (erp2-money-partner-options partners (if record (get record "partner_id") nil)))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "money-date"} "작성일 *") (h! "input" {:id "money-date" :name "doc_date" :type "date" :required true :value (if record (get record "doc_date") today)})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "money-amount"} "금액 *") (h! "input" {:id "money-amount" :name "amount" :type "number" :min "1" :step "1" :required true :value (if record (get record "amount") "")})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "money-method"} "수단") (h "select" {:id "money-method" :name "method"} (str (h "option" {:value "bank" :selected (or (= record nil) (= (get record "method") "bank"))} "계좌이체") (h "option" {:value "cash" :selected (and record (= (get record "method") "cash"))} "현금") (h "option" {:value "card" :selected (and record (= (get record "method") "card"))} "카드") (h "option" {:value "bill" :selected (and record (= (get record "method") "bill"))} "어음") (h "option" {:value "offset" :selected (and record (= (get record "method") "offset"))} "상계")))))
+            (if (or (= default-direction "in") (= default-direction "")) (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "money-shipment"} "연결 출하") (h "select" {:id "money-shipment" :name "shipment_id"} (str (h "option" {:value ""} "연결 안 함") (erp2-money-reference-options shipments (if record (get record "shipment_id") nil)))))) "")
+            (if (or (= default-direction "out") (= default-direction "")) (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "money-receipt"} "연결 입고") (h "select" {:id "money-receipt" :name "receipt_id"} (str (h "option" {:value ""} "연결 안 함") (erp2-money-reference-options receipts (if record (get record "receipt_id") nil)))))) "")
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "money-memo"} "비고") (h! "input" {:id "money-memo" :name "memo" :value (if record (get record "memo") "")})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} (if record "수정 저장" "수금·지급 저장")))))))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [view-request (server-req-query req "view")
+            view (if (or (= view-request "receipts") (= view-request "receivables") (= view-request "payments") (= view-request "payables")) view-request "all")
+            view-param (if (= view "all") "" view)
+            current (if (= view-param "") "/erp2/money" (str "/erp2/money?view=" view-param))
+            payment-direction (cond (= view "receipts") "in" (= view "payments") "out" true "")
+            can-cancel (erp2-is-admin user)
+            customers (db-query ERP2-DB "SELECT id,code,name,credit_limit FROM erp2_partners WHERE kind IN ('customer','both') AND active=1 ORDER BY name" [])
+            suppliers (db-query ERP2-DB "SELECT id,code,name,credit_limit FROM erp2_partners WHERE kind IN ('supplier','both') AND active=1 ORDER BY name" [])
+            receivables (erp2-money-balance-data customers "in")
+            payables (erp2-money-balance-data suppliers "out")
+            requested-partner-id (str-to-num (or (server-req-query req "partner") "0"))
+            requested-direction (if (= view "payables") "out" (if (= view "receivables") "in" (if (= (server-req-query req "direction") "out") "out" "in")))
+            payment-status (if (or (= (server-req-query req "status") "draft") (= (server-req-query req "status") "confirmed") (= (server-req-query req "status") "cancelled")) (server-req-query req "status") "")
+            payment-query (str-slice (str-trim (or (server-req-query req "q") "")) 0 100)
+            requested-page (str-to-num (or (server-req-query req "page") "1"))
+            payment-page (if (or (= requested-page nil) (< requested-page 1)) 1 (floor requested-page))
+            ledger-partner (if (> requested-partner-id 0)
+              (first (db-query ERP2-DB (if (= requested-direction "in")
+                "SELECT id,code,name,credit_limit FROM erp2_partners WHERE id=? AND active=1 AND kind IN ('customer','both')"
+                "SELECT id,code,name,credit_limit FROM erp2_partners WHERE id=? AND active=1 AND kind IN ('supplier','both')") [requested-partner-id])) nil)
+            ledger-rows (if ledger-partner (erp2-partner-money-ledger requested-partner-id requested-direction) [])
+            ledger-balance (if ledger-partner (get (erp2-partner-money-balance requested-partner-id requested-direction) "balance") 0)
+            partners (if (= payment-direction "in") (db-query ERP2-DB "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('customer','both') ORDER BY name COLLATE NOCASE" []) (if (= payment-direction "out") (db-query ERP2-DB "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('supplier','both') ORDER BY name COLLATE NOCASE" []) (db-query ERP2-DB "SELECT id,name FROM erp2_partners WHERE active=1 ORDER BY name COLLATE NOCASE" [])))
+            shipments (db-query ERP2-DB "SELECT s.id,s.doc_no,s.amount,p.name AS partner_name FROM erp2_shipments s JOIN erp2_partners p ON p.id=s.partner_id WHERE s.docstatus='confirmed' ORDER BY s.id DESC LIMIT 100" [])
+            receipts (db-query ERP2-DB "SELECT r.id,r.doc_no,r.amount,p.name AS partner_name FROM erp2_purchase_receipts r JOIN erp2_purchase_orders o ON o.id=r.order_id JOIN erp2_partners p ON p.id=o.supplier_id WHERE r.docstatus='confirmed' ORDER BY r.id DESC LIMIT 100" [])
+            payment-list (erp2-list-payments payment-status payment-query payment-page payment-direction)
+            payments (get payment-list "rows")
+            today (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS day" [])) "day")
+            edit-id (str-to-num (or (server-req-query req "edit") "0"))
+            edit-record (if (> edit-id 0) (first (db-query ERP2-DB "SELECT * FROM erp2_payments WHERE id=? AND status='draft' AND (?='' OR direction=?)" [edit-id payment-direction payment-direction])) nil)
+            alerts (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "수금·지급을 등록했습니다." false) "")
+              (if (= (server-req-query req "saved") "confirmed") (erp2-alert "수금·지급을 확정했습니다." false) "")
+              (if (= (server-req-query req "saved") "cancelled") (erp2-alert "결제를 취소하고 잔액을 다시 계산했습니다." false) "")
+              (if (= (server-req-query req "saved") "updated") (erp2-alert "작성중 수금·지급을 수정했습니다." false) "")
+              (if (= (server-req-query req "saved") "deleted") (erp2-alert "작성중 수금·지급을 삭제했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "거래처, 연결 문서, 미수·미지급 잔액과 금액을 확인하세요." true) ""))
+            content (cond
+              (= view "receipts") (str alerts (erp2-money-payments-table payments can-cancel payment-status payment-query (get payment-list "page") (get payment-list "total") "수금 내역" view-param))
+              (= view "payments") (str alerts (erp2-money-payments-table payments can-cancel payment-status payment-query (get payment-list "page") (get payment-list "total") "지급 내역" view-param))
+              (= view "receivables") (str alerts (erp2-money-balance-table "미수금" receivables "in") (erp2-money-ledger-view ledger-partner "in" ledger-rows ledger-balance))
+              (= view "payables") (str alerts (erp2-money-balance-table "미지급금" payables "out") (erp2-money-ledger-view ledger-partner "out" ledger-rows ledger-balance))
+              true (str alerts (erp2-money-balance-table "미수금" receivables "in") (erp2-money-balance-table "미지급금" payables "out") (erp2-money-ledger-view ledger-partner requested-direction ledger-rows ledger-balance) (erp2-money-payments-table payments can-cancel payment-status payment-query (get payment-list "page") (get payment-list "total") "수금·지급 내역" view-param) (erp2-money-form partners shipments receipts edit-record today "" view-param))
+            title (cond (= view "receipts") "수금" (= view "payments") "지급" (= view "receivables") "미수금" (= view "payables") "미지급금" true "자금관리")
+            description (cond (= view "receipts") "출하 대금을 거래처별로 기록하고 확정합니다." (= view "payments") "입고 대금을 공급처별로 기록하고 확정합니다." (= view "receivables") "거래처별 미수 잔액과 원장을 확인합니다." (= view "payables") "공급처별 미지급 잔액과 원장을 확인합니다." true "확정된 출하·입고 금액을 기준으로 미수금과 미지급금을 관리합니다."))]
+        (erp2-shell title description current user content req)))))
+
+(defn erp2-money-redirect [view query]
+  (let [v (erp2-text view)
+        valid (or (= v "receipts") (= v "receivables") (= v "payments") (= v "payables"))]
+    (server-redirect (str "/erp2/money" (if valid (str "?view=" v "&") "?") query))))
+
+(defn erp2-money-detail-redirect [view payment-id query]
+  (let [v (erp2-text view)
+        id (str-to-num payment-id)]
+    (if (and (or (= v "receipts") (= v "payments")) id (> id 0))
+      (server-redirect (str "/erp2/money/" v "/" id "?" query))
+      (erp2-money-redirect view query))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            action (erp2-text (get body "action"))]
+        (cond
+          (= action "create") (if (= (erp2-create-payment body) "ok") (erp2-money-redirect (get body "view") "saved=1") (erp2-money-redirect (get body "view") "error=1"))
+          (= action "update") (if (= (erp2-update-payment body) "ok") (erp2-money-detail-redirect (get body "view") (get body "payment_id") "saved=updated") (erp2-money-detail-redirect (get body "view") (get body "payment_id") "error=1"))
+          (= action "delete") (if (= (erp2-delete-payment body) "ok") (erp2-money-redirect (get body "view") "saved=deleted") (erp2-money-redirect (get body "view") "error=1"))
+          (= action "confirm") (if (= (erp2-confirm-payment body) "ok") (erp2-money-detail-redirect (get body "view") (get body "payment_id") "saved=confirmed") (erp2-money-detail-redirect (get body "view") (get body "payment_id") "error=1"))
+          (= action "cancel") (if (and (erp2-is-admin user) (= (erp2-cancel-payment user body) "ok")) (erp2-money-detail-redirect (get body "view") (get body "payment_id") "saved=cancelled") (erp2-money-detail-redirect (get body "view") (get body "payment_id") "error=1"))
+          true (erp2-money-redirect (get body "view") "error=1"))))))
+
+(defn erp2-money-new-page [req direction]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [view (if (= direction "in") "receipts" "payments")
+            partners (db-query ERP2-DB (if (= direction "in") "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('customer','both') ORDER BY name COLLATE NOCASE" "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('supplier','both') ORDER BY name COLLATE NOCASE") [])
+            shipments (db-query ERP2-DB "SELECT s.id,s.doc_no,s.amount,p.name AS partner_name FROM erp2_shipments s JOIN erp2_partners p ON p.id=s.partner_id WHERE s.docstatus='confirmed' ORDER BY s.id DESC LIMIT 100" [])
+            receipts (db-query ERP2-DB "SELECT r.id,r.doc_no,r.amount,p.name AS partner_name FROM erp2_purchase_receipts r JOIN erp2_purchase_orders o ON o.id=r.order_id JOIN erp2_partners p ON p.id=o.supplier_id WHERE r.docstatus='confirmed' ORDER BY r.id DESC LIMIT 100" [])
+            today (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS day" [])) "day")
+            content (str (h "a" {:class "e2-link" :href (str "/erp2/money?view=" view)} "← 목록") (erp2-money-form partners shipments receipts nil today direction view))]
+        (erp2-shell (if (= direction "in") "수금 등록" "지급 등록") "새 결제 문서를 작성합니다." (str "/erp2/money?view=" view) user content req)))))
+
+(defn erp2-money-detail-summary [record direction status method]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} (get record "doc_no"))
+      (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+        (h "tbody" {} (str
+          (h "tr" {} (str (h "th" {} "상태") (h "td" {} status) (h "th" {} "작성일") (h "td" {} (get record "doc_date"))))
+          (h "tr" {} (str (h "th" {} "거래처") (h "td" {} (get record "partner_name")) (h "th" {} "결제방법") (h "td" {} method)))
+          (h "tr" {} (str (h "th" {} (if (= direction "in") "출하 문서" "입고 문서")) (h "td" {} (if (= (get record "reference_doc_no") "") "연결 안 함" (get record "reference_doc_no"))) (h "th" {} "금액") (h "td" {} (str (number_format (get record "amount")) "원"))))
+          (h "tr" {} (str (h "th" {} "비고") (h "td" {:colspan "3"} (or (get record "memo") ""))))
+          (if (= (get record "status") "cancelled") (h "tr" {} (str (h "th" {} "취소 사유") (h "td" {:colspan "3"} (get record "cancel_reason")))) ""))))))))
+
+(defn erp2-money-draft-actions [record view]
+  (h "div" {:class "e2-toolbar"} (str
+    (h "form" {:method "POST" :action "/erp2/money"} (str (h! "input" {:type "hidden" :name "action" :value "confirm"}) (h! "input" {:type "hidden" :name "payment_id" :value (get record "id")}) (h! "input" {:type "hidden" :name "view" :value view}) (h "button" {:class "e2-btn" :type "submit"} "확정"))
+    (h "form" {:method "POST" :action "/erp2/money"} (str (h! "input" {:type "hidden" :name "action" :value "delete"}) (h! "input" {:type "hidden" :name "payment_id" :value (get record "id")}) (h! "input" {:type "hidden" :name "view" :value view}) (h "button" {:class "e2-btn secondary" :type "submit"} "삭제")))))))
+
+(defn erp2-money-detail-cancel-form [record view]
+  (h "form" {:method "POST" :action "/erp2/money" :class "e2-form"}
+    (str (h! "input" {:type "hidden" :name "action" :value "cancel"})
+      (h! "input" {:type "hidden" :name "payment_id" :value (get record "id")})
+      (h! "input" {:type "hidden" :name "view" :value view})
+      (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "취소 사유 *") (h! "input" {:name "reason" :maxlength "1000" :required true})))
+      (h "button" {:class "e2-btn secondary" :type "submit"} "취소 확정"))))
+
+(defn erp2-money-detail-actions [record partners shipments receipts today direction view can-cancel]
+  (if (= (get record "status") "draft")
+    (str (erp2-money-form partners shipments receipts record today direction view) (erp2-money-draft-actions record view))
+    (if (= (get record "status") "confirmed") (if can-cancel (erp2-money-detail-cancel-form record view) "") "")))
+
+(defn erp2-money-detail-page [req direction]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [view (if (= direction "in") "receipts" "payments")
+            id (str-to-num (server-req-param req "id"))
+            record (if (and id (> id 0)) (first (db-query ERP2-DB "SELECT x.*,p.name AS partner_name,COALESCE(s.doc_no,r.doc_no,'') AS reference_doc_no FROM erp2_payments x JOIN erp2_partners p ON p.id=x.partner_id LEFT JOIN erp2_shipments s ON s.id=x.shipment_id LEFT JOIN erp2_purchase_receipts r ON r.id=x.receipt_id WHERE x.id=? AND x.direction=?" [id direction])) nil)
+            status (if record (cond (= (get record "status") "draft") "작성중" (= (get record "status") "confirmed") "확정" true "취소") "")
+            method (if record (cond (= (get record "method") "bank") "계좌이체" (= (get record "method") "cash") "현금" (= (get record "method") "card") "카드" (= (get record "method") "bill") "어음" (= (get record "method") "offset") "상계" true (get record "method")) "")
+            partners (db-query ERP2-DB (if (= direction "in") "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('customer','both') ORDER BY name COLLATE NOCASE" "SELECT id,name FROM erp2_partners WHERE active=1 AND kind IN ('supplier','both') ORDER BY name COLLATE NOCASE") [])
+            shipments (db-query ERP2-DB "SELECT s.id,s.doc_no,s.amount,p.name AS partner_name FROM erp2_shipments s JOIN erp2_partners p ON p.id=s.partner_id WHERE s.docstatus='confirmed' ORDER BY s.id DESC LIMIT 100" [])
+            receipts (db-query ERP2-DB "SELECT r.id,r.doc_no,r.amount,p.name AS partner_name FROM erp2_purchase_receipts r JOIN erp2_purchase_orders o ON o.id=r.order_id JOIN erp2_partners p ON p.id=o.supplier_id WHERE r.docstatus='confirmed' ORDER BY r.id DESC LIMIT 100" [])
+            today (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS day" [])) "day")
+            alerts (str (if (= (server-req-query req "saved") "updated") (erp2-alert "결제 정보를 수정했습니다." false) "") (if (= (server-req-query req "saved") "confirmed") (erp2-alert "결제를 확정했습니다." false) "") (if (= (server-req-query req "saved") "cancelled") (erp2-alert "결제를 취소했습니다." false) "") (if (= (server-req-query req "error") "1") (erp2-alert "결제 상태와 입력값을 확인하세요." true) ""))
+            details (if record (str (erp2-money-detail-summary record direction status method) (erp2-money-detail-actions record partners shipments receipts today direction view (erp2-is-admin user))) "")
+            content (if record (str (h "a" {:class "e2-link" :href (str "/erp2/money?view=" view)} "← 목록") alerts details) "")]
+        (if record (erp2-shell (if (= direction "in") "수금 상세" "지급 상세") (str "문서 상태: " status) (str "/erp2/money?view=" view) user content req)
+          (server-redirect (str "/erp2/money?view=" view "&error=1")))))))

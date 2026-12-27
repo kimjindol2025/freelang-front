@@ -1,0 +1,139 @@
+(defn erp2-import-cell [row aliases]
+  (if (= (length aliases) 0) ""
+    (let [value (erp2-text (get row (first aliases)))]
+      (if (= value "") (erp2-import-cell row (rest aliases)) value))))
+
+(defn erp2-import-active [value]
+  (if (or (= value "0") (= value "false") (= value "아니오") (= value "사용 안 함")) "0" "1"))
+
+(defn erp2-import-partner-kind [value]
+  (cond
+    (or (= value "customer") (= value "고객")) "customer"
+    (or (= value "supplier") (= value "공급처") (= value "공급사")) "supplier"
+    (or (= value "both") (= value "둘 다") (= value "둘다") (= value "고객·공급사")) "both"
+    true value))
+
+(defn erp2-import-item-type [value]
+  (cond
+    (or (= value "raw") (= value "원재료")) "raw"
+    (or (= value "sub") (= value "부재료") (= value "부자재")) "sub"
+    (or (= value "semi") (= value "반제품")) "semi"
+    (or (= value "product") (= value "제품")) "product"
+    (or (= value "goods") (= value "상품")) "goods"
+    (or (= value "service") (= value "무형")) "service"
+    true value))
+
+(defn erp2-import-body [kind row]
+  (cond (= kind "partners")
+    {"code" (erp2-import-cell row ["코드" "거래처코드" "code"])
+     "name" (erp2-import-cell row ["거래처명" "이름" "name"])
+     "kind" (erp2-import-partner-kind (erp2-import-cell row ["구분" "kind"]))
+     "biz_no" (erp2-import-cell row ["사업자번호" "biz_no"])
+     "ceo_name" (erp2-import-cell row ["대표자" "대표" "ceo_name"])
+     "contact_name" (erp2-import-cell row ["담당자" "contact_name"])
+     "phone" (erp2-import-cell row ["전화" "phone"])
+     "email" (erp2-import-cell row ["메일" "이메일" "email"])
+     "address" (erp2-import-cell row ["주소" "address"])
+     "pay_terms" (erp2-import-cell row ["결제조건" "pay_terms"])
+     "credit_limit" (erp2-import-cell row ["여신한도" "credit_limit"])
+     "memo" (erp2-import-cell row ["메모" "memo"])
+     "active" (erp2-import-active (erp2-import-cell row ["사용" "active"]))}
+    (= kind "items") {"code" (erp2-import-cell row ["품목코드" "코드" "code"])
+     "name" (erp2-import-cell row ["품목명" "이름" "name"])
+     "spec" (erp2-import-cell row ["규격" "spec"])
+     "material" (erp2-import-cell row ["재질" "material"])
+     "unit" (erp2-import-cell row ["단위" "unit"])
+     "item_type" (erp2-import-item-type (erp2-import-cell row ["구분" "품목구분" "item_type"]))
+     "track_stock" (erp2-import-cell row ["재고관리" "track_stock"])
+     "sale_price" (erp2-import-cell row ["판매단가" "sale_price"])
+     "buy_price" (erp2-import-cell row ["구매단가" "buy_price"])
+     "safety_stock" (erp2-import-cell row ["안전재고" "safety_stock"])
+     "supplier_code" (erp2-import-cell row ["주구매처코드" "주 구매처코드" "공급처코드" "supplier_code"])
+     "warehouse_code" (erp2-import-cell row ["기본창고코드" "창고코드" "warehouse_code"])
+     "process" (erp2-import-cell row ["공정" "process"])
+     "active" (erp2-import-active (erp2-import-cell row ["사용" "active"]))
+     "stock" "0"}
+    true {"product_code" (erp2-import-cell row ["제품코드" "품목코드" "item_code"])
+     "version" (if (= (erp2-import-cell row ["버전" "version"]) "") "1" (erp2-import-cell row ["버전" "version"]))
+     "is_default" (erp2-import-active (erp2-import-cell row ["기본" "is_default"]))
+     "output_qty" (if (= (erp2-import-cell row ["기준수량" "output_qty"]) "") "1" (erp2-import-cell row ["기준수량" "output_qty"]))
+     "memo" (erp2-import-cell row ["메모" "memo"])
+     "component_code" (erp2-import-cell row ["자재코드" "component_code"])
+     "qty" (erp2-import-cell row ["수량" "qty"])
+     "loss_rate" (erp2-import-cell row ["손실률" "loss_rate"])}))
+
+(defn erp2-import-duplicate-before [kind rows code stop index]
+  (if (>= index stop) false
+    (if (= code (get (erp2-import-body kind (first rows)) "code")) true
+      (erp2-import-duplicate-before kind (rest rows) code stop (+ index 1)))))
+
+(defn erp2-import-bom-key [body]
+  (str (get body "product_code") "::" (get body "version")))
+
+(defn erp2-import-bom-component-key [body]
+  (str (erp2-import-bom-key body) "::" (get body "component_code")))
+
+(defn erp2-import-bom-prior? [rows body stop index]
+  (if (>= index stop) false
+    (if (= (erp2-import-bom-key (erp2-import-body "boms" (first rows))) (erp2-import-bom-key body)) true
+      (erp2-import-bom-prior? (rest rows) body stop (+ index 1)))))
+
+(defn erp2-import-bom-component-prior? [rows body stop index]
+  (if (>= index stop) false
+    (if (= (erp2-import-bom-component-key (erp2-import-body "boms" (first rows))) (erp2-import-bom-component-key body)) true
+      (erp2-import-bom-component-prior? (rest rows) body stop (+ index 1)))))
+
+(defn erp2-import-bom-row [body rows index action prior-success]
+  (let [product-code (get body "product_code")
+        component-code (get body "component_code")
+        version (str-to-num (get body "version"))
+        output (str-to-num (get body "output_qty"))
+        qty (str-to-num (get body "qty"))
+        loss (if (= (get body "loss_rate") "") 0 (str-to-num (get body "loss_rate")))
+        product (first (db-query ERP2-DB "SELECT id FROM erp2_items WHERE code=?" [product-code]))
+        component (first (db-query ERP2-DB "SELECT id FROM erp2_items WHERE code=?" [component-code]))
+        existing (if product (first (db-query ERP2-DB "SELECT id FROM erp2_boms WHERE product_id=? AND version=?" [(get product "id") version])) nil)
+        duplicate (if existing (db-query ERP2-DB "SELECT id FROM erp2_bom_lines WHERE bom_id=? AND component_id=?" [(get existing "id") (if component (get component "id") 0)]) [])
+        same-row (erp2-import-bom-component-prior? rows body index 0)
+        valid (and (> (length product-code) 0) (> (length component-code) 0) product component
+          (not (= (get product "id") (get component "id")))
+          version output qty (>= version 1) (= version (round version 0))
+          (erp2-qty-valid output) (erp2-qty-valid qty)
+          (or (= (get body "loss_rate") "") (and (not (= loss nil)) (>= loss 0) (<= loss 100)))
+          (not same-row) (not (> (length duplicate) 0))
+          (or (= existing nil) prior-success))]
+    (if (and valid (= action "commit"))
+      (do
+        (db-transaction ERP2-DB
+          (if (= existing nil)
+            [{:sql "UPDATE erp2_boms SET is_default=0 WHERE product_id=? AND ?=1" :params [(get product "id") (get body "is_default")]}
+             {:sql "INSERT INTO erp2_boms (product_id,version,output_qty,is_default,memo) VALUES (?,?,?,?,?)" :params [(get product "id") version output (get body "is_default") (get body "memo")]}
+             {:sql "INSERT INTO erp2_bom_lines (bom_id,component_id,qty,loss_rate) SELECT id,?,?,? FROM erp2_boms WHERE product_id=? AND version=?" :params [(get component "id") qty loss (get product "id") version]}]
+            [{:sql "INSERT INTO erp2_bom_lines (bom_id,component_id,qty,loss_rate) SELECT id,?,?,? FROM erp2_boms WHERE product_id=? AND version=?" :params [(get component "id") qty loss (get product "id") version]}])))
+      nil)
+    valid))
+
+(defn erp2-import-success-before? [results group]
+  (if (= (length results) 0) false
+    (if (and (= (get (first results) "group") group) (get (first results) "ok")) true
+      (erp2-import-success-before? (rest results) group))))
+
+(defn erp2-import-evaluate-row [kind rows action row index prior-results]
+  (let [body (erp2-import-body kind row)
+        code (if (= kind "boms") (erp2-import-bom-component-key body) (get body "code"))
+        duplicate (if (= kind "boms") (erp2-import-bom-component-prior? rows body index 0) (erp2-import-duplicate-before kind rows code index 0))
+        valid (if duplicate false
+          (if (= kind "boms") (erp2-import-bom-row body rows index action (erp2-import-success-before? prior-results (erp2-import-bom-key body)))
+            (if (= action "preview")
+              (if (= kind "partners") (erp2-add-partner (assoc body "_preview" "1")) (erp2-add-item (assoc body "_preview" "1")))
+              (if (= kind "partners") (erp2-add-partner body) (erp2-add-item body))))) ]
+    {"row" (+ index 2) "code" code "name" (get body "name") "group" (if (= kind "boms") (erp2-import-bom-key body) "") "ok" valid
+     "message" (if valid (if (= action "preview") "저장 가능" "저장 완료") (if duplicate "파일 안에서 코드가 중복됩니다." (if (= kind "boms") "제품·자재 코드, 버전, 수량 또는 기존 BOM을 확인하세요." "필드 값, 연결 코드 또는 기존 코드 중복을 확인하세요.")))}))
+
+(defn erp2-import-evaluate-rows-step [kind all-rows rows action index results]
+  (if (= (length rows) 0) results
+    (let [result (erp2-import-evaluate-row kind all-rows action (first rows) index results)]
+      (erp2-import-evaluate-rows-step kind all-rows (rest rows) action (+ index 1) (concat results [result])))))
+
+(defn erp2-import-evaluate-rows [kind rows action]
+  (erp2-import-evaluate-rows-step kind rows rows action 0 []))

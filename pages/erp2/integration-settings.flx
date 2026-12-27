@@ -1,0 +1,28 @@
+(load "pages/erp2/_db.flx")
+(load "pages/erp2/_ecount.fl")
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [tested (= (server-req-query req "tested") "1")
+            result (if tested (erp2-ecount-connection-test) nil)
+            connected (if result (get result "connected") false)
+            content (str
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} "연결 상태")
+                (h "dl" {:class "e2-form"} (str
+                  (h "dt" {} "연결 방식") (h "dd" {} (erp2-ecount-mode-label))
+                  (h "dt" {} "접속 정보") (h "dd" {} (if (erp2-ecount-configured?) "서버에 등록됨" (if (= (erp2-ecount-mode) "mock") "모의 연결 사용" "미등록"))))
+                (h "p" {:class "e2-sub"} "접속 정보는 서버 환경변수 ECOUNT_COM_CODE, ECOUNT_USER_ID, ECOUNT_API_CERT_KEY에서만 읽습니다. 값은 화면이나 ERP2 데이터베이스에 저장하지 않습니다.")
+                (if tested (erp2-alert (get result "message") (not connected)) "")
+                (h "form" {:method "POST" :action "/erp2/integration-settings"}
+                  (str (h "button" {:class "e2-btn" :type "submit"} "연결 시험"))))))
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} "전송 기능 안내")
+                (h "p" {:class "e2-sub"} "거래처·품목 기준정보와 확정 출하·입고 전표 전송은 이카운트 연동 화면에서 지원합니다. 금액 검증을 통과한 전표만 목록에 표시됩니다."))))]
+        (erp2-shell "이카운트 연결 설정" "서버에 등록된 이카운트 연결 설정을 확인하고 인증을 시험합니다." "/erp2/integration-settings" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (server-redirect "/erp2/integration-settings?tested=1"))))

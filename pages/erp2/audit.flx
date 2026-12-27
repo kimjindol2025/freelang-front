@@ -1,0 +1,56 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-audit-entity-label [entity]
+  (cond (= entity "companies") "회사 정보" (= entity "teams") "팀" (= entity "employees") "직원"
+    (= entity "warehouses") "창고" (= entity "partners") "거래처" (= entity "items") "품목"
+    (= entity "boms") "BOM" (= entity "app_config") "기초자료 설정" (= entity "quotes") "견적"
+    (= entity "sales_orders") "수주" (= entity "shipments") "출하" (= entity "purchase_orders") "발주"
+    (= entity "goods_receipts") "입고" (= entity "work_orders") "작업지시"
+    (= entity "production_results") "생산실적" (= entity "stock_adjustments") "재고조정"
+    (= entity "payments") "수금·지급" (= entity "attendance") "근태" true entity))
+
+(defn erp2-audit-action-label [action]
+  (cond (= action "insert") "추가" (= action "update") "수정" (= action "delete") "삭제"
+    (= action "cancel") "취소" (= action "close") "종결" (= action "password_change") "비밀번호 변경"
+    (= action "account_create") "계정 생성" (= action "password_reset") "비밀번호 초기화" true action))
+
+(defn erp2-audit-json-cell [value]
+  (if (= value "") "(없음)" (h "pre" {} value)))
+
+(defn erp2-audit-rows [rows]
+  (if (= (length rows) 0) (h "tr" {} (h "td" {:colspan "7"} "조건에 맞는 변경 이력이 없습니다."))
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "created_at"))
+      (h "td" {} (get (first rows) "actor"))
+      (h "td" {} (erp2-audit-entity-label (get (first rows) "entity")))
+      (h "td" {} (get (first rows) "row_id"))
+      (h "td" {} (erp2-audit-action-label (get (first rows) "action")))
+      (h "td" {} (erp2-audit-json-cell (get (first rows) "before_data")))
+      (h "td" {} (erp2-audit-json-cell (get (first rows) "after_data")))))
+      (erp2-audit-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [entity (str-trim (or (server-req-query req "entity") ""))
+            action (str-trim (or (server-req-query req "action") ""))
+            from-raw (str-trim (or (server-req-query req "from") ""))
+            to-raw (str-trim (or (server-req-query req "to") ""))
+            from-date (if (or (= from-raw "") (erp2-date-valid from-raw)) from-raw "")
+            to-date (if (or (= to-raw "") (erp2-date-valid to-raw)) to-raw "")
+            rows (db-query ERP2-DB "SELECT created_at,actor,entity,row_id,action,before_data,after_data FROM erp2_audit_logs WHERE (?='' OR entity=?) AND (?='' OR action=?) AND (?='' OR date(created_at)>=date(?)) AND (?='' OR date(created_at)<=date(?)) ORDER BY id DESC LIMIT 200" [entity entity action action from-date from-date to-date to-date])
+            content (str
+              (h "section" {:class "e2-card"} (str
+                (h "p" {:class "e2-sub"} "주요 기준정보와 업무 문서의 추가·수정·삭제 내역을 사용자 및 변경 전·후 자료와 함께 기록합니다.")
+                (h "form" {:method "GET" :action "/erp2/audit" :class "e2-form"} (str
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "audit-entity"} "대상") (h! "input" {:id "audit-entity" :name "entity" :value entity :maxlength "80"})))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "audit-action"} "작업") (h! "input" {:id "audit-action" :name "action" :value action :maxlength "40"})))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "audit-from"} "시작일") (h! "input" {:id "audit-from" :name "from" :type "date" :value from-date})))
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "audit-to"} "종료일") (h! "input" {:id "audit-to" :name "to" :type "date" :value to-date})))
+                  (h "div" {:class "e2-field"} (h "button" {:class "e2-btn" :type "submit"} "조회"))))))
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} (str "변경 이력 · 최근 최대 " (length rows) "건"))
+                (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table e2-audit-table"} (str
+                  (h "thead" {} (h "tr" {} (str (h "th" {} "일시") (h "th" {} "사용자") (h "th" {} "대상") (h "th" {} "ID") (h "th" {} "작업") (h "th" {} "변경 전") (h "th" {} "변경 후"))))
+                  (h "tbody" {} (erp2-audit-rows rows))))))))]
+        (erp2-shell "변경 이력" "관리자 기준정보 변경 내역을 조회합니다." "/erp2/audit" user content req)))))

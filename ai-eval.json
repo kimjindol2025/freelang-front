@@ -1,0 +1,241 @@
+{
+  "schema": "fl-front-ai-eval/1",
+  "description": "고정된 프론트 작업에서 FreeLang Front 프로젝트 검증 도구의 재현 가능한 평가 세트",
+  "cases": [
+    {
+      "id": "ssr-page",
+      "task": "소개 페이지를 서버 렌더링으로 추가하고 공통 레이아웃을 적용한다.",
+      "sources": [
+        "pages/about.flx",
+        "pages/_layout.flx"
+      ],
+      "context": [
+        {
+          "file": "pages/about.flx",
+          "from": 1,
+          "to": 45
+        },
+        {
+          "file": "pages/_layout.flx",
+          "from": 930,
+          "to": 947
+        }
+      ],
+      "assertions": [
+        {
+          "file": "pages/about.flx",
+          "contains": [
+            "(defn render [req]",
+            "layout-html-seo"
+          ]
+        }
+      ],
+      "generation": {
+        "targets": [
+          "pages/about.flx"
+        ],
+        "instructions": "Generate a complete SSR page module. Define (defn render [req]) and call layout-html-seo with exactly four arguments: title, content, req, and an SEO options map. Reuse the exact working call pattern in pages/front.flx. Do not add route files beyond the listed target.",
+        "context": [
+          {
+            "file": "pages/examples/01-hello.flx",
+            "from": 1,
+            "to": 15
+          },
+          {
+            "file": "pages/front.flx",
+            "from": 40,
+            "to": 43
+          },
+          {
+            "file": "pages/_layout.flx",
+            "from": 961,
+            "to": 965
+          }
+        ]
+      },
+      "checks": [
+        "build",
+        "language",
+        "typecheck"
+      ]
+    },
+    {
+      "id": "server-form",
+      "task": "이름과 이메일을 검증하는 서버 폼 페이지를 추가하고 성공·오류 상태를 렌더링한다.",
+      "sources": [
+        "pages/ai-eval/form.flx",
+        "pages/contact.flx",
+        "pages/contact/thanks.flx"
+      ],
+      "context": [
+        {
+          "file": "pages/examples/05-form-validate.flx",
+          "from": 1,
+          "to": 44
+        },
+        {
+          "file": "pages/ai-eval/form.flx",
+          "from": 1,
+          "to": 28
+        },
+        {
+          "file": "pages/contact/thanks.flx",
+          "from": 1,
+          "to": 31
+        }
+      ],
+      "assertions": [
+        {
+          "file": "pages/ai-eval/form.flx",
+          "contains": [
+            "layout-html",
+            "(form-validate req [\"name\" \"email\"])",
+            "(get result \"valid\")",
+            "(h \"form\"",
+            "\"name\"",
+            "\"email\"",
+            "성공",
+            "필수"
+          ],
+          "counts": [
+            {
+              "text": "(defn render [req]",
+              "equals": 1
+            },
+            {
+              "text": "(defn render_post [req]",
+              "equals": 1
+            },
+            {
+              "text": "(defn form-validate",
+              "equals": 0
+            }
+          ]
+        }
+      ],
+      "generation": {
+        "targets": [
+          "pages/ai-eval/form.flx"
+        ],
+        "max_tokens": 900,
+        "instructions": "Generate pages/ai-eval/form.flx by adapting the verified FreeLang structure in ai-eval/context/server-form-pattern.fl. Keep exactly one render [req] and one render_post [req]. Use name and email as the only required fields and keep the form action /ai-eval/form. In the valid POST response use the exact text \"성공\"; in the invalid response use the exact text \"필수 항목을 입력해 주세요\". Preserve the template's balanced layout-html, form, str, let, and if structure; change field names and visible text only. Keep req as the third layout-html argument. Do not add helpers, define form-validate, redirect, add another render, or move req outside a layout-html call.",
+        "context": [
+          {
+            "file": "ai-eval/context/server-form-pattern.fl",
+            "from": 1,
+            "to": 17
+          }
+        ]
+      },
+      "checks": [
+        "build",
+        "language",
+        "typecheck",
+        "form-runtime",
+        "scaffold"
+      ]
+    },
+    {
+      "id": "island-data-ui",
+      "task": "데이터 목록 화면에서 Island 상호작용과 API 연동을 구현한다.",
+      "sources": [
+        "pages/people/index.flx",
+        "pages/people/api.flx",
+        "pages/_island-patterns.flx"
+      ],
+      "context": [
+        {
+          "file": "pages/people/index.flx",
+          "from": 1,
+          "to": 32
+        },
+        {
+          "file": "pages/people/index.flx",
+          "from": 265,
+          "to": 280
+        },
+        {
+          "file": "pages/people/api.flx",
+          "from": 1,
+          "to": 35
+        },
+        {
+          "file": "pages/_island-patterns.flx",
+          "from": 1,
+          "to": 36
+        }
+      ],
+      "assertions": [
+        {
+          "file": "pages/people/index.flx",
+          "contains": [
+            "(island PeopleApp []",
+            "(fetch! \"/people/api\"",
+            "(fetch-post! \"/people/api\"",
+            "/market"
+          ],
+          "contains_any": [
+            [
+              "(reset! data (get res \"items\"))",
+              "(reset! items (get res \"items\"))",
+              "(reset! data res)"
+            ]
+          ],
+          "counts": [
+            {
+              "text": "(fetch! \"/people/api\"",
+              "equals": 1
+            }
+          ]
+        },
+        {
+          "file": "pages/people/api.flx",
+          "contains": [
+            "(load \"pages/people/_db.flx\")",
+            "(people-init)",
+            "\"items\" (people-all)",
+            "(defn render_post [req]",
+            "(server-json (people-payload))",
+            "people-add",
+            "(str-trim name)"
+          ]
+        }
+      ],
+      "generation": {
+        "targets": [
+          "pages/people/index.flx",
+          "pages/people/api.flx"
+        ],
+        "sequential_targets": true,
+        "output_format": "source",
+        "max_tokens": 1000,
+        "num_ctx": 8192,
+        "timeout_ms": 600000,
+        "instructions": "Implement the complete data-backed People list feature and matching JSON API. The evaluator checks both generated files together after all generation steps finish.",
+        "target_instructions": {
+          "pages/people/index.flx": "Copy the complete, compiler-verified Island/SSR structure from ai-eval/context/island-ui-pattern.flx. Keep its balanced forms, one-time loaded guard, reload callback, input binding, data map, and layout-html request argument. Rename EntryListApp to PeopleApp, change /entries/api to /people/api, and update page text to People. The add callback must continue storing response items and clearing name-in. Output only FreeLang source with no Markdown fence or prose.",
+          "pages/people/api.flx": "Copy the complete API source from ai-eval/context/island-api-pattern.flx. Keep its DB load/init, people-payload name, render response, trimmed-name validation, four-argument people-add call, success response, and fallback branch unchanged. Output only FreeLang source, with no Markdown fence or prose."
+        },
+        "context": [
+          {
+            "file": "ai-eval/context/island-ui-pattern.flx",
+            "from": 1,
+            "to": 46
+          },
+          {
+            "file": "ai-eval/context/island-api-pattern.flx",
+            "from": 1,
+            "to": 26
+          }
+        ]
+      },
+      "checks": [
+        "build",
+        "language",
+        "adapter",
+        "people-api",
+        "browser"
+      ]
+    }
+  ]
+}

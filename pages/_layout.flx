@@ -887,6 +887,7 @@ window.addEventListener('popstate',function(e){
             (str
               (h! "meta" {:charset "utf-8"})
               (h! "meta" {:name "viewport" :content "width=device-width,initial-scale=1"})
+              (h! "link" {:rel "icon" :type "image/svg+xml" :href "/assets/favicon.svg"})
               (h "title" {} (str title " — FreeLang Front"))
               (if (= meta-str nil) "" meta-str)
               GLOBAL-CSS))

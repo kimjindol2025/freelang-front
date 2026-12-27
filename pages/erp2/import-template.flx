@@ -1,0 +1,15 @@
+(load "pages/erp2/_db.flx")
+(load "pages/erp2/_teams-export.fl")
+(load "pages/erp2/_import-template.fl")
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [requested (server-req-query req "kind")
+            kind (if (or (= requested "items") (= requested "boms")) requested "partners")
+            filename (str "erp2-" kind "-template.csv")
+            body (str "﻿" (erp2-import-template-csv-row (erp2-import-template-headers kind)) "\r\n"
+              (erp2-import-template-csv-row (erp2-import-template-sample kind)) "\r\n")]
+        (erp2-file-response 200
+          {"content-type" "text/csv; charset=utf-8" "content-disposition" (str "attachment; filename=" filename) "cache-control" "no-store"}
+          body)))))

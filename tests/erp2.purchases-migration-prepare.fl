@@ -1,0 +1,13 @@
+(define ERP2-PO-MIGRATION-DB (str (or (shell_env "ERP2_DB_PATH") "")))
+(if (not (= (str-slice ERP2-PO-MIGRATION-DB 0 15) "/tmp/erp2-test-")) (throw "ERP2 tests require a fresh /tmp/erp2-test-*.db path"))
+
+(load "../pages/erp2/_db.flx")
+(db-exec ERP2-DB "INSERT INTO erp2_partners(id,code,kind,name) VALUES(1,'PO-SUP','supplier','이전 공급사')" [])
+(db-exec ERP2-DB "INSERT INTO erp2_items(id,code,name,unit,stock) VALUES(1,'PO-ITEM','이전 품목','EA',5)" [])
+(db-exec ERP2-DB "INSERT INTO erp2_purchase_orders(id,doc_no,supplier_id,item_id,qty,received_qty,unit_cost,status,docstatus,memo,supply_amount,vat_amount,total_amount) VALUES(1,'PO-LEGACY',1,1,5,2,100,'partial_received','confirmed','기존 발주',500,50,550)" [])
+(db-exec ERP2-DB "INSERT INTO erp2_purchase_receipts(id,doc_no,order_id,qty,amount,supply_amount,vat_amount,docstatus) VALUES(1,'GR-LEGACY',1,2,220,200,20,'confirmed')" [])
+(db-exec ERP2-DB "DROP TABLE erp2_purchase_receipt_lines" [])
+(db-exec ERP2-DB "DROP TABLE erp2_purchase_order_lines" [])
+(db-exec ERP2-DB "UPDATE erp2_purchase_orders SET doc_date='',warehouse_id=NULL,confirmed_at=NULL WHERE id=1" [])
+(erp2-init)
+(println "ERP2 legacy purchase database prepared")

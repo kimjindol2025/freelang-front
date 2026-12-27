@@ -10,6 +10,7 @@
       (server-redirect "https://subscriptions.skl.kr/")
       nil)))
 
+(server-static "public/assets" "/assets")
 (server-static "public/uploads/market" "/uploads/market")
 (server-static "public/fx2-wasm" "/fx2-wasm")
 

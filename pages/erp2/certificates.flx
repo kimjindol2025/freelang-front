@@ -1,0 +1,65 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-cert-employee-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "emp_code") " · " (get (first rows) "name"))) (erp2-cert-employee-options (rest rows)))))
+
+(defn erp2-cert-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (get (first rows) "issued_at"))
+      (h "td" {} (get (first rows) "employee_name"))
+      (h "td" {} (if (= (get (first rows) "kind") "career") "경력증명서" "재직증명서"))
+      (h "td" {} (get (first rows) "purpose"))
+      (h "td" {} (h "a" {:class "e2-btn secondary" :href (str "/erp2/certificates?id=" (get (first rows) "id"))} "인쇄 보기"))))
+      (erp2-cert-rows (rest rows)))))
+
+(defn erp2-cert-print [cert]
+  (str "<style>@media print{.e2-side,.e2-top,.e2-cert-actions{display:none!important}.e2{background:white;margin:0;padding:0}.e2-shell{display:block}.e2-card{box-shadow:none;border:0}} .e2-cert{max-width:760px;margin:40px auto;padding:64px 72px;text-align:center;border:1px solid #d4dcd8;background:white}.e2-cert h2{font-size:28px;margin:0 0 50px}.e2-cert table{width:100%;border-collapse:collapse;text-align:left}.e2-cert th,.e2-cert td{border-bottom:1px solid #ccd6d1;padding:16px}.e2-cert th{width:140px;color:#53655e}.e2-cert .body{margin:58px 0;line-height:2.1}.e2-cert .issuer{margin-top:44px;font-size:18px}</style>"
+    (h "section" {:class "e2-cert"}
+      (str (h "h2" {} (if (= (get cert "kind") "career") "경력증명서" "재직증명서"))
+        (h "table" {} (str (h "tr" {} (str (h "th" {} "성명") (h "td" {} (get cert "employee_name"))))
+          (h "tr" {} (str (h "th" {} "사원번호") (h "td" {} (get cert "emp_code"))))
+          (h "tr" {} (str (h "th" {} "입사일") (h "td" {} (or (get cert "hire_date") "미등록"))))
+          (h "tr" {} (str (h "th" {} "직급") (h "td" {} (or (get cert "position") "미등록"))))))
+        (h "p" {:class "body"} (str "위 사람은 당사에 재직 중임을 증명합니다." (h "br" {}) "용도: " (or (get cert "purpose") "제출용")))
+        (h "p" {:class "issuer"} (str (get cert "company_name") (h "br" {}) (get cert "issued_at") (h "br" {}) "대표 " (get cert "ceo_name")))))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [role (or (get user "employee_role") (get user "role"))
+            admin (or (= role "owner") (= role "admin"))
+            user-employee (get user "employee_id")
+            id (str-to-num (or (server-req-query req "id") "0"))
+            cert (if (> id 0) (first (db-query ERP2-DB "SELECT c.*,e.name AS employee_name,e.emp_code,e.position,e.hire_date,co.name AS company_name,co.ceo_name FROM erp2_certificates c JOIN erp2_employees e ON e.id=c.employee_id LEFT JOIN erp2_company co ON co.id=1 WHERE c.id=? AND (?=1 OR c.employee_id=?)" [id (if admin 1 0) user-employee])) nil)
+            rows (db-query ERP2-DB "SELECT c.id,c.kind,c.purpose,c.issued_at,e.name AS employee_name FROM erp2_certificates c JOIN erp2_employees e ON e.id=c.employee_id WHERE (?=1 OR c.employee_id=?) ORDER BY c.id DESC LIMIT 100" [(if admin 1 0) user-employee])
+            employees (if admin (db-query ERP2-DB "SELECT id,emp_code,name FROM erp2_employees WHERE active=1 ORDER BY emp_code" []) [])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "증명서를 발급했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "직원, 종류와 용도를 확인하세요." true) "")
+              (if (> id 0) (if cert
+                (str (h "div" {:class "e2-cert-actions"} (h "p" {:class "e2-sub"} "브라우저 인쇄를 선택해 종이로 출력하거나 PDF로 저장하세요.")) (erp2-cert-print cert))
+                (erp2-alert "증명서를 찾을 수 없습니다." true))
+                (str (if admin (h "section" {:class "e2-card"}
+                  (str (h "h2" {:class "e2-section-title"} "증명서 발급")
+                    (h "form" {:method "POST" :action "/erp2/certificates" :class "e2-form"}
+                      (str (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "cert-employee"} "직원") (h "select" {:id "cert-employee" :name "employee_id" :required true} (erp2-cert-employee-options employees))))
+                        (h "div" {:class "e2-field"} (str (h "label" {:for "cert-kind"} "종류") (h "select" {:id "cert-kind" :name "kind"} (str (h "option" {:value "employment"} "재직증명서") (h "option" {:value "career"} "경력증명서")))))
+                        (h "div" {:class "e2-field"} (str (h "label" {:for "cert-purpose"} "용도") (h! "input" {:id "cert-purpose" :name "purpose" :maxlength "200"})))
+                        (h "button" {:class "e2-btn" :type "submit"} "발급"))))) "")
+                  (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "발급 이력")
+                    (if (= (length rows) 0) (h "div" {:class "e2-empty"} "발급된 증명서가 없습니다.")
+                      (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+                        (str (h "thead" {} (h "tr" {} (str (h "th" {} "발급일") (h "th" {} "직원") (h "th" {} "종류") (h "th" {} "용도") (h "th" {} "문서"))))
+                          (h "tbody" {} (erp2-cert-rows rows)))))))))))]
+        (erp2-shell "증명서" "재직·경력증명서를 발급하고 브라우저에서 인쇄 또는 PDF로 저장합니다." "/erp2/certificates" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            role (or (get user "employee_role") (get user "role"))]
+        (if (= (erp2-issue-certificate (get user "id") role body) "ok")
+          (server-redirect "/erp2/certificates?saved=1")
+          (server-redirect "/erp2/certificates?error=1"))))))

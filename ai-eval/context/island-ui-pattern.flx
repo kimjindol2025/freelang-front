@@ -1,0 +1,44 @@
+; Verified structural pattern for a data-backed Island page and JSON API.
+(load "pages/people/_db.flx")
+(people-init)
+
+(island EntryListApp []
+  (let [data   (atom nil)
+        name-in (atom "")
+        loaded  (atom false)
+        reload  (fn [res] (reset! data (get res "items")))
+        add-entry (fn []
+                    (fetch-post! "/entries/api"
+                      {"action" "add" "name" @name-in}
+                      (fn [res]
+                        (reset! data (get res "items"))
+                        (reset! name-in ""))))]
+    (when (not @loaded)
+      (do
+        (reset! loaded true)
+        (fetch! "/entries/api" reload)))
+    (h "div" {}
+      (str
+        (h "input" {:value @name-in
+                    :placeholder "이름"
+                    :on-input (fn [e]
+                                (reset! name-in (.-value (.-target e))))})
+        (h "button" {:on-click add-entry} "추가")
+        (if (= @data nil)
+          (h "p" {} "불러오는 중")
+          (h "ul" {}
+            (map
+              (fn [row] (h "li" {} (get row "name")))
+              @data)))))))
+
+(defn render [req]
+  (layout-html "Entry List"
+    (str
+      (h "main" {}
+        (str
+          (h "h1" {} "Entry List")
+          "ISLAND_PLACEHOLDER"
+          (h "a" {:href "/market" :data-spa "1"} "Market")))
+      "ISLAND_SCRIPTS")
+    req))
+

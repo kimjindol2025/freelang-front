@@ -1,0 +1,58 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-notice-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (if (= (get (first rows) "important") 1) "중요" ""))
+      (h "td" {} (h "a" {:href (str "/erp2/notices?id=" (get (first rows) "id"))} (get (first rows) "title")))
+      (h "td" {} (get (first rows) "author_name"))
+      (h "td" {} (get (first rows) "created_at"))))
+      (erp2-notice-rows (rest rows)))))
+
+(defn erp2-notice-form []
+  (h "section" {:class "e2-card"} (str
+    (h "h2" {:class "e2-section-title"} "공지 작성")
+    (h "form" {:method "POST" :action "/erp2/notices" :class "e2-form"} (str
+      (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "notice-title"} "제목") (h! "input" {:id "notice-title" :name "title" :maxlength "200" :required true})))
+      (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "notice-body"} "내용") (h "textarea" {:id "notice-body" :name "body" :rows "8" :maxlength "10000" :required true} "")))
+      (h "div" {:class "e2-field"} (str (h "label" {:for "notice-important"} "중요 공지") (h "select" {:id "notice-important" :name "important"} (str (h "option" {:value "0"} "일반") (h "option" {:value "1"} "중요")))))
+      (h "div" {:class "e2-field"} (h "button" {:class "e2-btn" :type "submit"} "공지 등록")))))))
+
+(defn erp2-notice-list-content [rows can-write]
+  (str (if can-write (erp2-notice-form) "")
+    (h "section" {:class "e2-card"} (str
+      (h "h2" {:class "e2-section-title"} (str "공지사항 " (length rows) "건"))
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "등록된 공지가 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+          (h "thead" {} (h "tr" {} (str (h "th" {} "중요") (h "th" {} "제목") (h "th" {} "작성자") (h "th" {} "작성일"))))
+          (h "tbody" {} (erp2-notice-rows rows))))))))))
+
+(defn erp2-notice-detail-content [notice]
+  (if notice
+    (h "section" {:class "e2-card"} (str
+      (h "div" {:class "e2-toolbar"} (str (h "h2" {:class "e2-section-title"} (get notice "title")) (h "a" {:href "/erp2/notices"} "목록으로")))
+      (h "p" {:class "e2-sub"} (str (if (= (get notice "important") 1) "중요 공지 · " "") (get notice "author_name") " · " (get notice "created_at")))
+      (h "div" {:class "e2-notice-body" :style "white-space:pre-wrap;overflow-wrap:anywhere;min-height:180px"} (get notice "body"))))
+    (h "section" {:class "e2-card"} (h "p" {:class "e2-empty"} "공지를 찾을 수 없습니다."))))
+
+(defn render [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [role (or (get user "employee_role") (get user "role"))
+            can-write (or (= role "owner") (= role "admin") (= role "office"))
+            id (str-to-num (server-req-query req "id"))
+            notice (if (> id 0) (first (db-query ERP2-DB "SELECT n.*,e.name AS author_name FROM erp2_notices n LEFT JOIN erp2_employees e ON e.id=n.author_id WHERE n.id=?" [id])) nil)
+            rows (if (= id 0) (db-query ERP2-DB "SELECT n.id,n.title,n.important,n.created_at,COALESCE(e.name,'') AS author_name FROM erp2_notices n LEFT JOIN erp2_employees e ON e.id=n.author_id ORDER BY n.important DESC,n.created_at DESC LIMIT 200" []) [])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "공지를 등록했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "공지를 등록하지 못했습니다. 제목과 내용을 확인하세요." true) "")
+              (if (> id 0) (erp2-notice-detail-content notice) (erp2-notice-list-content rows can-write)))]
+        (erp2-shell "공지사항" "회사 공지와 업무 안내를 확인합니다." "/erp2/notices" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [role (or (get user "employee_role") (get user "role"))]
+        (if (= (erp2-create-notice (get user "id") role (get req "body")) "ok")
+          (server-redirect "/erp2/notices?saved=1")
+          (server-redirect "/erp2/notices?error=1"))))))

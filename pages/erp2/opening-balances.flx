@@ -1,0 +1,45 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-opening-partners [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name"))) (erp2-opening-partners (rest rows)))))
+
+(defn erp2-opening-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str (h "td" {} (get (first rows) "partner_name"))
+      (h "td" {} (get (first rows) "as_of"))
+      (h "td" {:style "text-align:right"} (str (number_format (get (first rows) "receivable")) "원"))
+      (h "td" {:style "text-align:right"} (str (number_format (get (first rows) "payable")) "원"))))
+      (erp2-opening-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [partners (db-query ERP2-DB "SELECT id,code,name FROM erp2_partners WHERE active=1 ORDER BY code" [])
+            rows (db-query ERP2-DB "SELECT b.id,b.as_of,b.receivable,b.payable,p.name AS partner_name FROM erp2_opening_balances b JOIN erp2_partners p ON p.id=b.partner_id ORDER BY b.as_of DESC,p.code" [])
+            date (get (first (db-query ERP2-DB "SELECT date('now','-1 day','localtime') AS day" [])) "day")
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "기초 잔액을 저장했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "거래처 종류, 기준일과 원 단위 금액을 확인하세요." true) "")
+              (h "section" {:class "e2-card"}
+                (str (h "h2" {:class "e2-section-title"} "기초 미수·미지급 잔액")
+                  (h "p" {:class "e2-sub"} "기준일 종료 시점의 잔액으로 저장합니다. 같은 거래처와 기준일을 다시 저장하면 해당 값이 갱신됩니다.")
+                  (h "form" {:method "POST" :action "/erp2/opening-balances" :class "e2-form"}
+                    (str (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "opening-partner"} "거래처") (h "select" {:id "opening-partner" :name "partner_id" :required true} (erp2-opening-partners partners))))
+                      (h "div" {:class "e2-field"} (str (h "label" {:for "opening-date"} "기준일") (h! "input" {:id "opening-date" :name "as_of" :type "date" :value date :required true})))
+                      (h "div" {:class "e2-field"} (str (h "label" {:for "opening-receivable"} "미수금 (원)") (h! "input" {:id "opening-receivable" :name "receivable" :type "number" :min "0" :step "1" :value "0" :required true})))
+                      (h "div" {:class "e2-field"} (str (h "label" {:for "opening-payable"} "미지급금 (원)") (h! "input" {:id "opening-payable" :name "payable" :type "number" :min "0" :step "1" :value "0" :required true})))
+                      (h "button" {:class "e2-btn" :type "submit"} "기초 잔액 저장")))))
+              (h "section" {:class "e2-card"} (str (h "h2" {:class "e2-section-title"} "기초 잔액 이력")
+                (if (= (length rows) 0) (h "div" {:class "e2-empty"} "저장된 기초 잔액이 없습니다.")
+                  (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+                    (str (h "thead" {} (h "tr" {} (str (h "th" {} "거래처") (h "th" {} "기준일") (h "th" {:style "text-align:right"} "미수금") (h "th" {:style "text-align:right"} "미지급금"))))
+                      (h "tbody" {} (erp2-opening-rows rows)))))))))]
+        (erp2-shell "기초 잔액" "ERP2 시작 시점의 거래처별 미수금과 미지급금을 입력합니다." "/erp2/opening-balances" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [role (or (get user "employee_role") (get user "role"))
+            result (erp2-save-opening-balance (get user "id") role (get req "body"))]
+        (if (= result "ok") (server-redirect "/erp2/opening-balances?saved=1") (server-redirect "/erp2/opening-balances?error=1"))))))

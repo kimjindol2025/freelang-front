@@ -1,0 +1,143 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-transfer-status-label [status]
+  (cond (= status "draft") "작성중" (= status "confirmed") "확정" (= status "cancelled") "취소" true status))
+
+(defn erp2-transfer-item-options [rows]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id")} (str (get (first rows) "code") " · " (get (first rows) "name")))
+      (erp2-transfer-item-options (rest rows)))))
+
+(defn erp2-transfer-warehouse-options [rows selected]
+  (if (= (length rows) 0) ""
+    (str (h "option" {:value (get (first rows) "id") :selected (= (get (first rows) "id") selected)} (str (get (first rows) "code") " · " (get (first rows) "name")))
+      (erp2-transfer-warehouse-options (rest rows) selected))))
+
+(defn erp2-transfer-copy-form [row]
+  (h "form" {:method "POST" :action "/erp2/transfers" :style "display:inline-block"}
+    (str (h! "input" {:type "hidden" :name "action" :value "copy"})
+      (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+      (h "button" {:class "e2-btn secondary" :type "submit"} "복사"))))
+
+(defn erp2-transfer-confirm-form [row]
+  (h "form" {:method "POST" :action "/erp2/transfers" :style "display:inline-block"}
+    (str (h! "input" {:type "hidden" :name "action" :value "confirm"})
+      (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+      (h "button" {:class "e2-btn" :type "submit"} "이동 확정"))))
+
+(defn erp2-transfer-delete-form [row]
+  (h "form" {:method "POST" :action "/erp2/transfers" :style "display:inline-block"}
+    (str (h! "input" {:type "hidden" :name "action" :value "delete"})
+      (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+      (h "button" {:class "e2-btn secondary" :type "submit"} "초안 삭제"))))
+
+(defn erp2-transfer-add-line-form [row items]
+  (h "details" {:style "display:inline-block"}
+    (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "품목 추가")
+      (h "form" {:method "POST" :action "/erp2/transfers" :class "e2-form" :style "min-width:280px;padding:10px"}
+        (str (h! "input" {:type "hidden" :name "action" :value "add_line"})
+          (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+          (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "품목 *") (h "select" {:name "item_id" :required true} (erp2-transfer-item-options items))))
+          (h "div" {:class "e2-field"} (str (h "label" {} "수량 *") (h! "input" {:type "number" :name "qty" :min "0.001" :step "0.001" :required true :value "1"})))
+          (h "button" {:class "e2-btn" :type "submit"} "추가"))))))
+
+(defn erp2-transfer-cancel-form [row]
+  (h "details" {:style "display:inline-block"}
+    (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "취소")
+      (h "form" {:method "POST" :action "/erp2/transfers" :class "e2-form" :style "min-width:260px;padding:10px"}
+        (str (h! "input" {:type "hidden" :name "action" :value "cancel"})
+          (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+          (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "취소 사유 *") (h "textarea" {:name "reason" :rows "2" :maxlength "1000" :required true} "")))
+          (h "button" {:class "e2-btn" :type "submit"} "취소 확정"))))))
+
+(defn erp2-transfer-edit-form [row warehouses]
+  (h "details" {:style "display:inline-block"}
+    (str (h "summary" {:class "e2-btn secondary" :style "cursor:pointer"} "수정")
+      (h "form" {:method "POST" :action "/erp2/transfers" :class "e2-form" :style "min-width:320px;padding:10px"}
+        (str (h! "input" {:type "hidden" :name "action" :value "update"})
+          (h! "input" {:type "hidden" :name "transfer_id" :value (get row "id")})
+          (h "div" {:class "e2-field"} (str (h "label" {} "일자") (h! "input" {:type "date" :name "doc_date" :value (get row "doc_date") :required true})))
+          (h "div" {:class "e2-field"} (str (h "label" {} "보내는 창고") (h "select" {:name "from_warehouse_id" :required true} (erp2-transfer-warehouse-options warehouses (get row "from_warehouse_id")))))
+          (h "div" {:class "e2-field"} (str (h "label" {} "받는 창고") (h "select" {:name "to_warehouse_id" :required true} (erp2-transfer-warehouse-options warehouses (get row "to_warehouse_id")))))
+          (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "품목 코드,수량") (h "textarea" {:name "lines" :rows "4" :required true} (get row "edit_lines"))))
+          (h "div" {:class "e2-field e2-wide"} (str (h "label" {} "비고") (h! "input" {:name "memo" :maxlength "1000" :value (get row "memo")})))
+          (h "button" {:class "e2-btn" :type "submit"} "변경 저장"))))))
+
+(defn erp2-transfer-actions [row warehouses items can-cancel]
+  (str
+    (if (= (get row "docstatus") "draft")
+      (str (erp2-transfer-confirm-form row) " " (erp2-transfer-add-line-form row items) " " (erp2-transfer-edit-form row warehouses) " " (erp2-transfer-delete-form row))
+      (if (= (get row "docstatus") "cancelled") "취소됨" "확정됨"))
+    " " (erp2-transfer-copy-form row)
+    (if (and can-cancel (= (get row "docstatus") "confirmed")) (erp2-transfer-cancel-form row) "")))
+
+(defn erp2-transfer-rows [rows warehouses items can-cancel]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (str (get (first rows) "doc_no") " · " (get (first rows) "doc_date")))
+      (h "td" {} (get (first rows) "item_lines"))
+      (h "td" {} (get (first rows) "from_name"))
+      (h "td" {} (get (first rows) "to_name"))
+      (h "td" {} (erp2-transfer-status-label (get (first rows) "docstatus")))
+      (h "td" {} (erp2-transfer-actions (first rows) warehouses items can-cancel))))
+      (erp2-transfer-rows (rest rows) warehouses items can-cancel))))
+
+(defn erp2-transfer-table [rows warehouses items can-cancel]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "창고 이동 내역")
+      (if (= (length rows) 0) (h "div" {:class "e2-empty"} "창고 이동이 없습니다.")
+        (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"}
+          (str (h "thead" {} (h "tr" {} (str (h "th" {} "이동번호·일자") (h "th" {} "품목") (h "th" {} "출발 창고") (h "th" {} "도착 창고") (h "th" {} "상태") (h "th" {} "처리"))))
+            (h "tbody" {} (erp2-transfer-rows rows warehouses items can-cancel)))))))))
+
+(defn erp2-transfer-catalog [rows]
+  (if (= (length rows) 0) ""
+    (str (h "li" {} (str (get (first rows) "code") " · " (get (first rows) "name")))
+      (erp2-transfer-catalog (rest rows)))))
+
+(defn erp2-transfer-form [items warehouses]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} "창고 이동 초안")
+      (if (or (= (length items) 0) (< (length warehouses) 2))
+        (h "p" {:class "e2-sub"} "재고 품목과 사용 창고를 각각 1개 이상 등록해야 이동할 수 있습니다.")
+        (h "form" {:method "POST" :action "/erp2/transfers" :class "e2-form"}
+          (str (h! "input" {:type "hidden" :name "action" :value "create"})
+            (h "div" {:class "e2-field"} (str (h "label" {:for "transfer-date"} "일자 *") (h! "input" {:id "transfer-date" :type "date" :name "doc_date" :required true :value (get (first (db-query ERP2-DB "SELECT date('now','localtime') AS today" [])) "today")})))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "transfer-from"} "보내는 창고 *") (h "select" {:id "transfer-from" :name "from_warehouse_id" :required true} (erp2-transfer-warehouse-options warehouses (get (first warehouses) "id")))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "transfer-to"} "받는 창고 *") (h "select" {:id "transfer-to" :name "to_warehouse_id" :required true} (erp2-transfer-warehouse-options warehouses (get (first (rest warehouses)) "id")))))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "transfer-item"} "첫 품목 *") (h "select" {:id "transfer-item" :name "item_id" :required true} (erp2-transfer-item-options items))))
+            (h "div" {:class "e2-field"} (str (h "label" {:for "transfer-qty"} "수량 *") (h! "input" {:id "transfer-qty" :type "number" :name "qty" :min "0.001" :step "0.001" :value "1" :required true})))
+            (h "div" {:class "e2-field e2-wide"} (str (h "label" {:for "transfer-memo"} "비고") (h! "input" {:id "transfer-memo" :name "memo" :maxlength "1000"})))
+            (h "div" {:class "e2-field e2-wide"} (h "button" {:class "e2-btn" :type "submit"} "초안 저장"))
+            (h "div" {:class "e2-field e2-wide e2-sub"} (h "ul" {} (erp2-transfer-catalog items)))))))))
+
+(defn render [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [items (db-query ERP2-DB "SELECT id,code,name FROM erp2_items WHERE active=1 AND track_stock=1 ORDER BY code COLLATE NOCASE LIMIT 500" [])
+            warehouses (db-query ERP2-DB "SELECT id,code,name FROM erp2_warehouses WHERE active=1 ORDER BY code" [])
+            rows (db-query ERP2-DB "SELECT t.id,t.doc_no,t.doc_date,t.docstatus,t.memo,t.from_warehouse_id,t.to_warehouse_id,f.name AS from_name,w.name AS to_name,GROUP_CONCAT(i.code||' × '||l.qty, ', ') AS item_lines,(SELECT GROUP_CONCAT(i2.code||','||l2.qty,char(10)) FROM erp2_stock_transfer_lines l2 JOIN erp2_items i2 ON i2.id=l2.item_id WHERE l2.transfer_id=t.id ORDER BY l2.line_no) AS edit_lines FROM erp2_stock_transfers t JOIN erp2_warehouses f ON f.id=t.from_warehouse_id JOIN erp2_warehouses w ON w.id=t.to_warehouse_id LEFT JOIN erp2_stock_transfer_lines l ON l.transfer_id=t.id LEFT JOIN erp2_items i ON i.id=l.item_id GROUP BY t.id ORDER BY t.id DESC LIMIT 100" [])
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "창고 이동 초안을 저장했습니다. 이동 확정 전에는 재고가 바뀌지 않습니다." false) "")
+              (if (= (server-req-query req "saved") "confirmed") (erp2-alert "창고 이동을 확정하고 재고 원장에 반영했습니다." false) "")
+              (if (= (server-req-query req "saved") "cancelled") (erp2-alert "창고 이동을 취소하고 반대 재고 이동 및 사유를 기록했습니다." false) "")
+              (if (= (server-req-query req "saved") "copied") (erp2-alert "창고 이동을 초안으로 복사했습니다." false) "")
+              (if (= (server-req-query req "saved") "updated") (erp2-alert "창고 이동 초안을 수정했습니다." false) "")
+              (if (= (server-req-query req "saved") "deleted") (erp2-alert "창고 이동 초안을 삭제했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "창고, 품목 코드·수량, 날짜와 재고를 확인하세요." true) "")
+              (h "div" {:class "e2-rec"} (str (erp2-transfer-table rows warehouses items (erp2-is-admin user)) (erp2-transfer-form items warehouses))))]
+        (erp2-shell "창고 이동" "다품목 초안을 저장하고 검토한 뒤 확정합니다. 취소 시 재고 이동을 되돌립니다." "/erp2/transfers" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-office-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body") action (erp2-text (get body "action"))]
+        (cond
+          (= action "create") (if (not (= (erp2-create-stock-transfer body) "invalid")) (server-redirect "/erp2/transfers?saved=1") (server-redirect "/erp2/transfers?error=1"))
+          (= action "update") (if (= (erp2-update-stock-transfer body) "ok") (server-redirect "/erp2/transfers?saved=updated") (server-redirect "/erp2/transfers?error=1"))
+          (= action "add_line") (if (= (erp2-add-stock-transfer-line body) "ok") (server-redirect "/erp2/transfers?saved=updated") (server-redirect "/erp2/transfers?error=1"))
+          (= action "delete") (if (= (erp2-delete-stock-transfer body) "ok") (server-redirect "/erp2/transfers?saved=deleted") (server-redirect "/erp2/transfers?error=1"))
+          (= action "confirm") (if (= (erp2-confirm-stock-transfer body) "ok") (server-redirect "/erp2/transfers?saved=confirmed") (server-redirect "/erp2/transfers?error=1"))
+          (= action "copy") (if (= (erp2-copy-document "stock_transfer" (get body "transfer_id")) "ok") (server-redirect "/erp2/transfers?saved=copied") (server-redirect "/erp2/transfers?error=1"))
+          (= action "cancel") (if (and (erp2-is-admin user) (= (erp2-cancel-stock-transfer user body) "ok")) (server-redirect "/erp2/transfers?saved=cancelled") (server-redirect "/erp2/transfers?error=1"))
+          true (server-redirect "/erp2/transfers?error=1"))))))

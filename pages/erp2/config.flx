@@ -1,0 +1,60 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-config-list-text [items]
+  (if (= (length items) 0) ""
+    (str (if (= (length items) 1) (first items) (str (first items) ", "))
+      (erp2-config-list-text (rest items)))))
+
+(defn erp2-config-current [key]
+  (let [raw (erp2-config-row-value key)]
+    (try (json_parse raw) (catch e raw))))
+
+(defn erp2-config-setting-form [key label help kind value]
+  (h "section" {:class "e2-card"}
+    (str (h "h2" {:class "e2-section-title"} label)
+      (h "p" {:class "e2-sub"} help)
+      (h "form" {:method "POST" :action "/erp2/config" :class "e2-form"}
+        (str (h! "input" {:type "hidden" :name "key" :value key})
+          (h "div" {:class "e2-field e2-wide"}
+            (cond
+              (= kind "list") (h "textarea" {:name "value" :rows "3" :aria-label label} (erp2-config-list-text value))
+              (= kind "choice") (h "select" {:name "value" :aria-label label}
+                (str (h "option" {:value "our_app" :selected (= value "our_app")} "우리 프로그램")
+                  (h "option" {:value "ecount" :selected (= value "ecount")} "이카운트")))
+              (= kind "basis") (h "select" {:name "value" :aria-label label}
+                (str (h "option" {:value "hire_date" :selected (= value "hire_date")} "입사일 기준")
+                  (h "option" {:value "fiscal_year" :selected (= value "fiscal_year")} "회계연도 기준")))
+              true (h! "input" {:name "value" :type kind :value value :aria-label label :required (not (= kind "date"))})))
+          (h "div" {:class "e2-field"} (h "button" {:class "e2-btn" :type "submit"} "저장")))))))
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [vat (* (str-to-num (erp2-config-current "vat_rate")) 100)
+            lock-date (let [v (erp2-config-current "lock_before_date")] (if (or (= v nil) (= v "null")) "" v))
+            units (json_parse (erp2-config-row-value "units"))
+            processes (json_parse (erp2-config-row-value "processes"))
+            holidays (json_parse (erp2-config-row-value "holidays"))
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "기초자료 설정을 저장했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "값 형식이나 허용 범위를 확인하세요. 변경은 저장하지 않았습니다." true) "")
+              (erp2-config-setting-form "vat_rate" "부가세율" "새 견적·수주·출하·구매 문서의 금액 계산에 적용합니다." "number" vat)
+              (erp2-config-setting-form "lock_before_date" "이 날짜 이전 문서 잠금" "이 날짜보다 이전인 수주·견적·재고조정 문서의 확정·취소를 막습니다." "date" lock-date)
+              (erp2-config-setting-form "units" "단위 목록" "품목 단위를 쉼표로 구분해 입력합니다." "list" units)
+              (erp2-config-setting-form "processes" "공정 목록" "생산 공정을 쉼표로 구분해 입력합니다." "list" processes)
+              (erp2-config-setting-form "stock_owner" "재고를 관리하는 곳" "재고 원장의 기준 프로그램을 저장합니다. 외부 재고 연동은 이전 중입니다." "choice" (erp2-config-current "stock_owner"))
+              (erp2-config-setting-form "work_start_time" "출근 시각" "이 시각 이후 출근을 지각으로 처리합니다." "time" (erp2-config-current "work_start_time"))
+              (erp2-config-setting-form "holidays" "공휴일 목록" "연차 계산에서 제외할 날짜를 YYYY-MM-DD 형식으로 쉼표 구분 입력합니다." "list" holidays)
+              (erp2-config-setting-form "leave_year_basis" "연차 산정 기준" "입사일 또는 회계연도를 기준으로 연차 잔여를 생성합니다." "basis" (erp2-config-current "leave_year_basis")))]
+        (erp2-shell "기초자료 설정" "회사 운영에 사용하는 공통 기준값을 관리합니다." "/erp2/config" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [body (get req "body")
+            key (erp2-text (get body "key"))
+            before (erp2-config-row-value key)]
+        (if (erp2-save-app-config body)
+          (do (erp2-audit-event user "app_config" key "update" {"value" before} {"value" (erp2-config-row-value key)})
+            (server-redirect "/erp2/config?saved=1"))
+          (server-redirect "/erp2/config?error=1"))))))

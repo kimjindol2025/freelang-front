@@ -37,6 +37,8 @@
     "perf:contract": "node scripts/performance-contract.js",
     "libraries:contract": "node scripts/library-catalog-contract.js",
     "ai:capabilities": "node scripts/ai-capability-contract.js",
+    "ai:eval": "node scripts/ai-eval.js",
+    "ai:eval:model": "node scripts/ai-eval-model.js",
     "codes": "node fl-front-build.js --codes",
     "fix": "node fl-front-fix.js",
     "fix:dry": "node fl-front-fix.js --dry",

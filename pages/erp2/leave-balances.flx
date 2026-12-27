@@ -1,0 +1,61 @@
+(load "pages/erp2/_db.flx")
+
+(defn erp2-leave-balance-rows [rows]
+  (if (= (length rows) 0) ""
+    (str (h "tr" {} (str
+      (h "td" {} (str (get (first rows) "emp_code") " · " (get (first rows) "employee_name")))
+      (h "td" {} (get (first rows) "year"))
+      (h "td" {} (str (get (first rows) "total_days") "일"))
+      (h "td" {} (str (get (first rows) "used_days") "일"))
+      (h "td" {} (str (- (get (first rows) "total_days") (get (first rows) "used_days")) "일"))))
+      (erp2-leave-balance-rows (rest rows)))))
+
+(defn render [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (let [admin? (erp2-is-admin user)
+            today (get (first (db-query ERP2-DB "SELECT date('now','+9 hours') AS today" [])) "today")
+            year-text (or (server-req-query req "year") (str-slice today 0 4))
+            year (str-to-num year-text)
+            rows (if admin?
+              (db-query ERP2-DB "SELECT b.*,e.name AS employee_name,e.emp_code FROM erp2_leave_balances b JOIN erp2_employees e ON e.id=b.employee_id WHERE b.year=? ORDER BY e.emp_code" [year])
+              (db-query ERP2-DB "SELECT b.*,e.name AS employee_name,e.emp_code FROM erp2_leave_balances b JOIN erp2_employees e ON e.id=b.employee_id WHERE b.year=? AND b.employee_id=? ORDER BY e.emp_code" [year (get user "employee_id")]))
+            basis (get (first (db-query ERP2-DB "SELECT value FROM erp2_app_config WHERE key='leave_year_basis'" [])) "value")
+            content (str
+              (if (= (server-req-query req "saved") "1") (erp2-alert "연차 설정을 저장했습니다." false) "")
+              (if (= (server-req-query req "generated") "1") (erp2-alert "연차 잔여를 생성했습니다." false) "")
+              (if (= (server-req-query req "error") "1") (erp2-alert "연차 정보를 저장하지 못했습니다." true) "")
+              (h "section" {:class "e2-card"} (str
+                (h "h2" {:class "e2-section-title"} "연차 잔여")
+                (if admin? (str
+                  (h "form" {:method "POST" :action "/erp2/leave-balances" :class "e2-form"} (str
+                    (h! "input" {:type "hidden" :name "action" :value "basis"})
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "leave-basis"} "연차 산정 기준") (h "select" {:id "leave-basis" :name "basis"} (str
+                      (h "option" {:value "hire_date" :selected (= basis "hire_date")} "입사일 기준")
+                      (h "option" {:value "fiscal_year" :selected (= basis "fiscal_year")} "회계연도 기준")))))
+                    (h "div" {:class "e2-field"} (h "button" {:class "e2-btn secondary" :type "submit"} "기준 저장")))
+                  (h "form" {:method "POST" :action "/erp2/leave-balances" :class "e2-form"} (str
+                    (h! "input" {:type "hidden" :name "action" :value "generate"})
+                    (h "div" {:class "e2-field"} (str (h "label" {:for "balance-year"} "연도") (h! "input" {:id "balance-year" :type "number" :name "year" :min "2000" :max "2100" :value year-text :required true})))
+                    (h "div" {:class "e2-field"} (h "button" {:class "e2-btn" :type "submit"} "잔여 생성·갱신")))) ""))
+                (h "form" {:method "GET" :action "/erp2/leave-balances" :class "e2-form"} (str
+                  (h "div" {:class "e2-field"} (str (h "label" {:for "balance-filter-year"} "조회 연도") (h! "input" {:id "balance-filter-year" :type "number" :name "year" :value year-text})))
+                  (h "div" {:class "e2-field"} (h "button" {:class "e2-btn secondary" :type "submit"} "조회")))
+                (if (= (length rows) 0) (h "div" {:class "e2-empty"} "해당 연도의 연차 잔여가 없습니다.")
+                  (h "div" {:class "e2-table-wrap"} (h "table" {:class "e2-table"} (str
+                    (h "thead" {} (h "tr" {} (str (h "th" {} "직원") (h "th" {} "연도") (h "th" {} "부여") (h "th" {} "사용") (h "th" {} "잔여"))))
+                    (h "tbody" {} (erp2-leave-balance-rows rows))))))))))) ]
+        (erp2-shell "연차 잔여" "연도별 부여·사용·잔여 일수를 확인합니다." "/erp2/leave-balances" user content req)))))
+
+(defn render_post [req]
+  (let [user (erp2-admin-guard req)]
+    (if (= (get user "__fl_response") true) user
+      (if (not (erp2-is-admin user)) (server-status 403 "관리자 권한이 필요합니다.")
+        (let [body (get req "body")
+              role (or (get user "employee_role") (get user "role"))
+              action (erp2-text (get body "action"))
+              saved (if (= action "basis") (erp2-set-leave-basis role (erp2-text (get body "basis")))
+                (erp2-generate-leave-balances role (str-to-num (get body "year"))))]
+          (if saved
+            (server-redirect (if (= action "basis") "/erp2/leave-balances?saved=1" (str "/erp2/leave-balances?generated=1&year=" (get body "year")))
+            (server-redirect "/erp2/leave-balances?error=1"))))))))

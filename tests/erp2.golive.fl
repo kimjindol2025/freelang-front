@@ -1,0 +1,14 @@
+(define ERP2-GOLIVE-TEST-DB (str (or (shell_env "ERP2_DB_PATH") "")))
+(if (not (= (str-slice ERP2-GOLIVE-TEST-DB 0 15) "/tmp/erp2-test-"))
+  (throw "ERP2 tests require a fresh /tmp/erp2-test-*.db path"))
+
+(load "../pages/erp2/_db.flx")
+
+(let [test-hash (auth_hash_password "test1234!")
+      safe-hash (auth_hash_password "another-safe-password")]
+  (do
+    (if (not (erp2-go-live-security-blocked? [{"username" "owner" "password_hash" test-hash}])) (throw "기본 시험 비밀번호 감지 실패"))
+    (if (not (erp2-go-live-security-blocked? [{"username" "field@erp.local" "password_hash" safe-hash}])) (throw "시험 계정명 감지 실패"))
+    (if (erp2-go-live-security-blocked? [{"username" "owner" "password_hash" safe-hash}]) (throw "정상 계정을 시험 계정으로 오판"))))
+
+(println "ERP2 go-live security checks passed (known password, test username, safe account) ")
